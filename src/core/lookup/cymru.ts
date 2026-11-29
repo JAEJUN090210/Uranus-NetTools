@@ -14,9 +14,18 @@ export interface AsnInfo {
   readonly allocated?: string;
 }
 
+/** AS 번호 자체의 등록 정보입니다. Team Cymru의 AS 이름 레코드에서 가져옵니다. */
+export interface AsRecord {
+  readonly name?: string;
+  readonly country?: string;
+  readonly registry?: string;
+  readonly allocated?: string;
+}
+
 export type TxtResolver = (name: string) => Promise<string[][]>;
 
-interface Origin {
+/** 주소를 광고하는 AS 번호와 대역입니다. 국가, 등록 기관, 할당일은 AS가 아니라 대역의 것입니다. */
+export interface Origin {
   readonly asns: readonly number[];
   readonly prefix?: string;
   readonly country?: string;
@@ -51,10 +60,22 @@ export function parseOrigin(record: string): Origin | undefined {
   };
 }
 
+/** "15169 | US | arin | 2000-03-30 | GOOGLE, US" */
+export function parseAsRecord(record: string): AsRecord {
+  const [, country = '', registry = '', allocated = '', name = ''] = record
+    .split('|')
+    .map((part) => part.trim());
+  return {
+    ...(name === '' ? {} : { name }),
+    ...(country === '' ? {} : { country }),
+    ...(registry === '' ? {} : { registry }),
+    ...(allocated === '' ? {} : { allocated }),
+  };
+}
+
 /** "15169 | US | arin | 2000-03-30 | GOOGLE, US" → "GOOGLE, US" */
 export function parseAsName(record: string): string | undefined {
-  const name = record.split('|')[4]?.trim();
-  return name === undefined || name === '' ? undefined : name;
+  return parseAsRecord(record).name;
 }
 
 function prefixLength(prefix: string | undefined): number {
@@ -72,29 +93,47 @@ async function txtRecords(resolveTxt: TxtResolver, name: string): Promise<string
   }
 }
 
+/** AS 번호의 이름, 국가, 등록 기관, 할당일을 찾습니다. 레코드가 없는 번호면 undefined입니다. */
+export async function lookupAsRecord(
+  asn: number,
+  resolveTxt: TxtResolver,
+): Promise<AsRecord | undefined> {
+  const [record] = await txtRecords(resolveTxt, `AS${asn}.asn.cymru.com`);
+  return record === undefined ? undefined : parseAsRecord(record);
+}
+
+/** 주소를 광고하는 AS 번호와 대역을 찾습니다. BGP에 광고되지 않는 주소면 undefined입니다. */
+export async function lookupOrigin(
+  address: string,
+  family: 4 | 6,
+  resolveTxt: TxtResolver,
+): Promise<Origin | undefined> {
+  const origins = (await txtRecords(resolveTxt, originQueryName(address, family)))
+    .map(parseOrigin)
+    .filter((origin) => origin !== undefined)
+    // 겹치는 대역이 여러 개면 가장 좁은(구체적인) 대역을 고릅니다.
+    .sort((a, b) => prefixLength(b.prefix) - prefixLength(a.prefix));
+  return origins[0];
+}
+
 /** 주소를 광고하는 AS를 찾습니다. BGP에 광고되지 않는 주소면 undefined입니다. */
 export async function lookupAsn(
   address: string,
   family: 4 | 6,
   resolveTxt: TxtResolver,
 ): Promise<AsnInfo | undefined> {
-  const origins = (await txtRecords(resolveTxt, originQueryName(address, family)))
-    .map(parseOrigin)
-    .filter((origin) => origin !== undefined)
-    // 겹치는 대역이 여러 개면 가장 좁은(구체적인) 대역을 고릅니다.
-    .sort((a, b) => prefixLength(b.prefix) - prefixLength(a.prefix));
-  const [origin] = origins;
+  const origin = await lookupOrigin(address, family, resolveTxt);
   const [asn, ...otherAsns] = origin?.asns ?? [];
   if (origin === undefined || asn === undefined) {
     return undefined;
   }
 
   // AS 이름을 못 가져와도 ASN은 보여줄 수 있으므로 실패를 무시합니다.
-  const [nameRecord] = await txtRecords(resolveTxt, `AS${asn}.asn.cymru.com`).catch(() => []);
+  const record = await lookupAsRecord(asn, resolveTxt).catch(() => undefined);
   return {
     asn,
     otherAsns,
-    name: nameRecord === undefined ? undefined : parseAsName(nameRecord),
+    name: record?.name,
     prefix: origin.prefix,
     country: origin.country,
     registry: origin.registry,
