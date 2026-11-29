@@ -76,7 +76,7 @@ LicenseUrl: ${HOMEPAGE}/blob/main/LICENSE
 ShortDescription: Cross-platform command-line network toolkit.
 Description: |-
   Uranus-NetTools (unt) puts everyday network diagnostic, scanning and lookup tools behind one command:
-  ping, trace, scan, sweep, dns, whois, ip, geoip, info, http, cert, local and conns.
+  ping, trace, scan, sweep, dns, whois, ip, asn, geoip, info, http, cert, local and conns.
   Run a single command for scripts and pipes, or start an interactive shell. It needs no administrator rights.
 Moniker: unt
 Tags:
