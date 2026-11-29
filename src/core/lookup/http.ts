@@ -21,12 +21,31 @@ export interface JsonResponse {
 
 /** JSON을 받아옵니다. 시간 초과와 연결 실패는 사용자가 이해할 수 있는 에러로 바꿉니다. */
 export async function getJson(url: string, options: HttpOptions): Promise<JsonResponse> {
+  return requestJson(url, undefined, options);
+}
+
+/** JSON 본문을 POST로 보내고 JSON 응답을 받습니다. GraphQL API에 씁니다. */
+export async function postJson(
+  url: string,
+  body: unknown,
+  options: HttpOptions,
+): Promise<JsonResponse> {
+  return requestJson(url, JSON.stringify(body), options);
+}
+
+async function requestJson(
+  url: string,
+  body: string | undefined,
+  options: HttpOptions,
+): Promise<JsonResponse> {
   const request = options.fetch ?? fetch;
   try {
     const response = await request(url, {
+      ...(body === undefined ? {} : { method: 'POST', body }),
       headers: {
         accept: options.accept ?? 'application/rdap+json, application/json',
         'user-agent': USER_AGENT,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       signal: AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs)]),
     });

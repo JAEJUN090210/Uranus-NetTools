@@ -33,6 +33,50 @@ export async function serveJson(routes: (base: string) => Record<string, JsonRou
   };
 }
 
+export interface ApiRequest {
+  readonly method: string;
+  readonly url: URL;
+  readonly body: string;
+}
+
+/**
+ * 요청마다 handler가 고른 JSON으로 답하는 로컬 HTTP 서버를 엽니다.
+ * 질의 문자열이나 POST 본문을 보고 답하는 API(RIPEstat, GraphQL)를 흉내 낼 때 씁니다.
+ */
+export async function serveApi(handler: (request: ApiRequest) => JsonRoute | Promise<JsonRoute>) {
+  const server = createHttpServer((request, response) => {
+    let body = '';
+    request.setEncoding('utf8');
+    request.on('data', (chunk: string) => {
+      body += chunk;
+    });
+    request.on('end', () => {
+      const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+      Promise.resolve(handler({ method: request.method ?? 'GET', url, body }))
+        .then((route) => {
+          response.writeHead(route.status ?? 200, { 'content-type': 'application/json' });
+          response.end(JSON.stringify(route.body));
+        })
+        .catch(() => {
+          response.destroy();
+        });
+    });
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  return {
+    base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => {
+          resolve();
+        });
+      }),
+  };
+}
+
 /** 질의에 따라 정해진 텍스트로 답하는 로컬 WHOIS 서버를 엽니다. */
 export async function serveWhois(answer: (query: string) => string | Uint8Array) {
   const server = createTcpServer((socket) => {

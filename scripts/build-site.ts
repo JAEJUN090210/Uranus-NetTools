@@ -79,7 +79,7 @@ writeFileSync(
 </head>
 <body>
 <h1>Uranus-NetTools</h1>
-<p><code>unt</code> ${pkg.version} is a cross-platform command-line network toolkit: ping, trace, scan, sweep, dns, whois, ip, geoip, info, http, cert, local and conns.
+<p><code>unt</code> ${pkg.version} is a cross-platform command-line network toolkit: ping, trace, scan, sweep, dns, whois, ip, asn, geoip, info, http, cert, local and conns.
 Source code and documentation are on <a href="${REPOSITORY_URL}">GitHub</a>.</p>
 ${body}
 <h2>Other ways</h2>

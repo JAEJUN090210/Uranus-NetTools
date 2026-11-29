@@ -67,7 +67,8 @@ export function createRegistrationLookup(service: RegistrationService): Registra
   };
 }
 
-function describe(error: unknown): string {
+/** 실패한 조회를 경고 한 줄로 줄입니다. */
+export function describeError(error: unknown): string {
   if (!(error instanceof Error)) {
     return String(error);
   }
@@ -92,7 +93,7 @@ export async function lookupAddress(
       if (context.signal.aborted) {
         throw error;
       }
-      errors.push(`${what}: ${describe(error)}`);
+      errors.push(`${what}: ${describeError(error)}`);
       return undefined;
     }
   };
