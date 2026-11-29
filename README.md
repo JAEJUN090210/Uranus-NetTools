@@ -13,7 +13,7 @@ Uranus-NetTools (`unt`) is a cross-platform command-line network toolkit. It bun
 
 | Category | Tools |
 | --- | --- |
-| **Diagnostics** | Ping (system ICMP or TCP handshake), traceroute, TCP port connectivity check, latency measurement |
+| **Diagnostics** | Ping (system ICMP or TCP handshake), call quality (MOS) estimate, traceroute, TCP port connectivity check, latency measurement |
 | **Scanning** | TCP connect port scan, LAN host discovery (subnet sweep), service banner grabbing |
 | **Lookup** | DNS records (A, AAAA, MX, TXT, ...), WHOIS, IP geolocation and ASN, AS routing and RPKI, HTTP headers, TLS certificates |
 | **Local info** | Network interfaces and addresses, public IP, default gateway, active connections and listening ports |
@@ -68,19 +68,32 @@ $ unt ping google.com -t                 # until Ctrl+C
 $ unt ping example.com --tcp             # TCP port 443
 $ unt ping example.com -p 22             # TCP port 22
 $ unt ping google.com 1.1.1.1 8.8.8.8    # compare hosts in a table
+$ unt ping google.com --mos              # call quality score (20 probes)
 ```
 
 | Option | Description |
 | --- | --- |
-| `-c, --count <n>` | Probes per host (default: 4) |
+| `-c, --count <n>` | Probes per host (default: 4, or 20 with `--mos`) |
 | `-t, --continuous` | Keep pinging until Ctrl+C |
 | `-i, --interval <seconds>` | Seconds between probes (default: 1) |
 | `-W, --timeout <ms>` | Time to wait for each reply (default: 2000) |
 | `--tcp` | Measure the TCP handshake time instead of ICMP |
 | `-p, --port <port>` | TCP port, implies `--tcp` (default: 443) |
 | `-4, --ipv4` / `-6, --ipv6` | Use IPv4 or IPv6 only |
+| `--mos` | Estimate voice call quality (MOS) from latency, jitter and loss |
 
 The summary shows loss, min/avg/max, jitter, p95 and a sparkline of the response times. The exit code is 1 when a host gets no reply at all.
+
+`--mos` adds an estimated call quality score to the summary, and a MOS column to the comparison table, to answer "will calls (or games) work well on this connection?". The score is a MOS (mean opinion score) from 1 to 4.5, calculated with the simplified ITU-T G.107 E-model that many network monitoring tools use:
+
+- effective latency = average round-trip time + 2 × jitter + 10 ms
+- R = 93.2 − effective latency / 40, or 93.2 − (effective latency − 120) / 10 from 160 ms on
+- R is lowered by 2.5 for each percent of loss
+- MOS = 1 + 0.035 R + 0.000007 R (R − 60) (100 − R)
+
+The rating next to the score follows the R ranges of ITU-T G.109: `excellent` (R 90 and above), `good` (80), `fair` (70), `poor` (60) and `bad`.
+
+The score is an estimate, not a measurement of a real call. A call sends about 50 UDP packets a second, and its quality also depends on the codec and the jitter buffer, while ping sends one probe a second. The formula counts the whole round-trip time as delay, so it is strict with distant hosts. Games are even more sensitive to round-trip time and jitter than calls, so check those numbers as well. Without `-c`, `--mos` sends 20 probes because a few samples give an unsteady score, and a note appears when fewer than 20 probes were sent. A host that never replies gets no score (`null` in JSON). With `--tcp`, the score comes from TCP handshake times. `--verbose` shows how each score was calculated, and `--json` adds `"mos": { "score", "r", "rating" }` to each host.
 
 ### trace
 
