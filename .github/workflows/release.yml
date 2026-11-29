@@ -318,6 +318,10 @@ jobs:
           npx tsx scripts/homebrew-formula.ts --earlier
           brew tap-new --no-git local/unt
           brew tap-new --no-git local/unt-versions
+          # Homebrew 6부터 서드파티 tap의 formula는 신뢰하기 전에는 읽지 않으므로 검사용으로 만든 tap만 신뢰합니다.
+          # 사용자는 brew install jaejun090210/tap/unt처럼 전체 이름으로 설치하면 그 formula가 자동으로 신뢰됩니다.
+          brew trust local/unt
+          brew trust local/unt-versions
           cp dist/homebrew/unt.rb "$(brew --repository local/unt)/Formula/"
           cp dist/homebrew/unt@*.rb "$(brew --repository local/unt-versions)/Formula/"
           pinned=$(cd dist/homebrew && ls unt@*.rb | sed 's/\.rb$//; s|^|local/unt-versions/|')
