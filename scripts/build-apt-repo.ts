@@ -3,11 +3,22 @@ import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'nod
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-import { APT_COMPONENT, APT_KEY_FILE, APT_SUITE } from './lib/pages';
+import pkg from '../package.json' with { type: 'json' };
+import { APT_COMPONENT, APT_KEY_FILE, APT_SUITE, APT_VERSIONS } from './lib/pages';
+import {
+  downloadVerified,
+  fetchChecksums,
+  listReleases,
+  releasesBefore,
+  releaseUrl,
+} from './lib/releases';
 
 // 사용법: tsx scripts/build-apt-repo.ts   (Linux, apt-utils와 gpg가 있고 서명 키를 gpg에 넣어 둔 상태)
 // dist/release의 .deb로 서명된 apt 저장소를 dist/site/apt에 만듭니다. 안내 페이지는 build-site.ts가 씁니다.
+// apt install unt=<버전>으로 이전 버전도 설치할 수 있게, GitHub에 게시된 이전 릴리스의 .deb도 받아
+// 최근 APT_VERSIONS개 버전을 함께 올립니다. 받은 파일은 각 릴리스의 SHA256SUMS로 검사합니다.
 // 서명할 키는 APT_GPG_KEY_ID(없으면 gpg 기본 키), 키 암호는 APT_GPG_PASSPHRASE(있을 때만)로 받습니다.
+// 릴리스 목록은 GitHub API로 읽으며, GH_TOKEN이 있으면 그 토큰을 씁니다.
 
 const ROOT = resolve(import.meta.dirname, '..');
 const RELEASE = join(ROOT, 'dist', 'release');
@@ -60,6 +71,32 @@ const pool = join(APT, 'pool', COMPONENT, 'u', 'unt');
 mkdirSync(pool, { recursive: true });
 for (const deb of debs) {
   copyFileSync(join(RELEASE, deb), join(pool, deb));
+}
+
+// 이번 버전보다 낮은 릴리스 가운데 .deb가 있는 것을 새 버전부터 고릅니다. .deb는 1.0.1부터 올라갑니다.
+const earlier = releasesBefore(
+  (await listReleases()).filter((release) =>
+    release.assets.some((asset) => asset.endsWith('.deb')),
+  ),
+  pkg.version,
+  APT_VERSIONS - 1,
+);
+for (const release of earlier) {
+  const base = releaseUrl(release.version);
+  const checksums = await fetchChecksums(base);
+  for (const architecture of ARCHITECTURES) {
+    const deb = `unt_${release.version}_${architecture}.deb`;
+    if (!release.assets.includes(deb)) {
+      continue;
+    }
+    const sha256 = checksums.get(deb);
+    if (sha256 === undefined) {
+      throw new Error(`${deb} is missing from the SHA256SUMS of ${release.version}`);
+    }
+    await downloadVerified(`${base}/${deb}`, join(pool, deb), sha256);
+    debs.push(deb);
+    console.log(`downloaded ${deb}`);
+  }
 }
 
 // apt-ftparchive는 저장소 맨 위를 기준으로 경로를 적으므로 APT 디렉터리에서 실행합니다.
