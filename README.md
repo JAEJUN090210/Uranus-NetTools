@@ -463,6 +463,13 @@ $ sudo apt install unt
 
 New versions arrive with `sudo apt upgrade`. The packages are built for amd64 and arm64 and install on Ubuntu 20.04, Debian 11, and newer.
 
+The repository keeps the 10 most recent versions, which `apt list -a unt` shows. To install one of them, add its version. Holding the package keeps `sudo apt upgrade` from replacing it until you run `sudo apt-mark unhold unt`:
+
+```console
+$ sudo apt install unt=1.0.1
+$ sudo apt-mark hold unt
+```
+
 ### Homebrew (macOS)
 
 ```console
@@ -470,6 +477,13 @@ $ brew install jaejun090210/tap/unt
 ```
 
 New versions arrive with `brew upgrade`.
+
+Every release is also published as a formula pinned to its version, `unt@<version>`, which `brew upgrade` leaves alone. It installs the same `unt` command, so uninstall any other version first:
+
+```console
+$ brew uninstall unt
+$ brew install jaejun090210/tap/unt@1.0.1
+```
 
 ### Direct download
 

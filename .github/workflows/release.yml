@@ -14,6 +14,8 @@ on:
       - scripts/build-apt-repo.ts
       - scripts/build-site.ts
       - scripts/lib/pages.ts
+      - scripts/lib/releases.ts
+      - scripts/lib/homebrew.ts
       - scripts/install.sh
       - scripts/install.ps1
       - scripts/homebrew-formula.ts
@@ -240,9 +242,11 @@ jobs:
         run: |
           gpg --batch --passphrase '' --quick-gen-key \
             'Uranus-NetTools test <test@example.invalid>' rsa3072 sign never
+      # 이번 버전의 .deb에 더해, 이전 릴리스의 .deb를 GitHub Release에서 받아 최근 10개 버전을 남깁니다.
       - name: Build the apt repository
         env:
           APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
+          GH_TOKEN: ${{ github.token }}
         run: npx tsx scripts/build-apt-repo.ts
       - name: Build the landing page and install scripts
         run: |
@@ -260,6 +264,12 @@ jobs:
             -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
           sudo apt-get install -y unt
           test "$(unt --version)" = "$(node -p "require('./package.json').version")"
+          # 이전 버전도 골라서 설치할 수 있어야 합니다. 바로 아래 버전으로 내려 봅니다.
+          apt-cache madison unt
+          previous=$(apt-cache madison unt | awk -F'|' '{ gsub(/ /, "", $2); print $2 }' | sort -rV | sed -n 2p)
+          test -n "$previous"
+          sudo apt-get install -y --allow-downgrades "unt=$previous"
+          test "$(unt --version)" = "$previous"
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist/site
@@ -299,20 +309,46 @@ jobs:
           path: dist/release
           pattern: unt-*
           merge-multiple: true
-      - name: Audit the formula
+      # unt.rb와 같은 tap에 버전 고정 formula(unt@X.Y.Z.rb)가 있으면 audit이 unt@1.0 같은 별칭을 요구합니다.
+      # 별칭은 두지 않으므로 둘을 서로 다른 tap에 넣어 따로 검사합니다. 이전 버전 formula는 GitHub Release에서 만듭니다.
+      - name: Audit the formulae
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          npx tsx scripts/homebrew-formula.ts
+          npx tsx scripts/homebrew-formula.ts --earlier
           brew tap-new --no-git local/unt
-          cp dist/homebrew/unt.rb "$(brew --repository local/unt)/Formula/unt.rb"
-          brew audit --strict --formula local/unt/unt
-          brew style --formula local/unt/unt
+          brew tap-new --no-git local/unt-versions
+          cp dist/homebrew/unt.rb "$(brew --repository local/unt)/Formula/"
+          cp dist/homebrew/unt@*.rb "$(brew --repository local/unt-versions)/Formula/"
+          pinned=$(cd dist/homebrew && ls unt@*.rb | sed 's/\.rb$//; s|^|local/unt-versions/|')
+          echo "$pinned"
+          brew audit --strict --formula local/unt/unt $pinned
+          brew style --formula local/unt/unt $pinned
       - name: Install from the downloaded archives
         run: |
+          version=$(node -p "require('./package.json').version")
           npx tsx scripts/homebrew-formula.ts --base-url "file://$PWD/dist/release"
           cp dist/homebrew/unt.rb "$(brew --repository local/unt)/Formula/unt.rb"
+          cp "dist/homebrew/unt@$version.rb" "$(brew --repository local/unt-versions)/Formula/"
           brew install --formula local/unt/unt
           brew test local/unt/unt
-          test "$(unt --version)" = "$(node -p "require('./package.json').version")"
+          test "$(unt --version)" = "$version"
+          # 버전을 고정한 formula도 설치하면 unt 명령에 연결돼야 합니다.
+          brew uninstall --formula local/unt/unt
+          brew install --formula "local/unt-versions/unt@$version"
+          brew test "local/unt-versions/unt@$version"
+          test "$(unt --version)" = "$version"
+          brew uninstall --formula "local/unt-versions/unt@$version"
+      # 이전 버전 formula로 GitHub Release에서 실제로 받아 설치해 봅니다. 네트워크 문제로 게시가 막히지 않게 PR에서만 돌립니다.
+      - name: Install an earlier release
+        if: github.event_name == 'pull_request'
+        run: |
+          version=$(node -p "require('./package.json').version")
+          earlier=$(ls "$(brew --repository local/unt-versions)/Formula" | sed -n 's/^unt@\(.*\)\.rb$/\1/p' |
+            grep -vxF "$version" | sort -t . -k 1,1n -k 2,2n -k 3,3n | tail -n 1)
+          test -n "$earlier"
+          brew install --formula "local/unt-versions/unt@$earlier"
+          test "$(unt --version)" = "$earlier"
 
   homebrew:
     name: Publish Homebrew formula
@@ -331,22 +367,26 @@ jobs:
           path: dist/release
           pattern: unt-*
           merge-multiple: true
-      - run: npx tsx scripts/homebrew-formula.ts
+      - run: npx tsx scripts/homebrew-formula.ts --earlier
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/checkout@v7
         with:
           repository: JAEJUN090210/homebrew-tap
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           path: tap
-      - name: Commit the formula
+      # unt.rb를 새 버전으로 바꾸고, 버전 고정 formula는 이번 버전 것을 더하면서 이전 버전 것도 다시 씁니다.
+      # 그래서 tap에 아직 없는 이전 버전 formula도 이때 채워집니다.
+      - name: Commit the formulae
         run: |
           mkdir -p tap/Formula
-          cp dist/homebrew/unt.rb tap/Formula/unt.rb
+          cp dist/homebrew/unt.rb dist/homebrew/unt@*.rb tap/Formula/
           cd tap
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add Formula/unt.rb
+          git add Formula/unt.rb Formula/unt@*.rb
           if git diff --cached --quiet; then
-            echo "the formula is already up to date"
+            echo "the formulae are already up to date"
             exit 0
           fi
           git commit -m "🚀 :: unt ${GITHUB_REF_NAME#v}"
