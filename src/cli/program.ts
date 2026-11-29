@@ -1,6 +1,7 @@
 import { Command, Option } from 'commander';
 
 import pkg from '../../package.json' with { type: 'json' };
+import { createAsnCommand } from '../commands/asn';
 import { createCertCommand } from '../commands/cert';
 import { createConnsCommand } from '../commands/conns';
 import { createDnsCommand } from '../commands/dns';
@@ -34,6 +35,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
       createDnsCommand,
       createWhoisCommand,
       createIpCommand,
+      createAsnCommand,
       createGeoipCommand,
       createInfoCommand,
       createHttpCommand,
