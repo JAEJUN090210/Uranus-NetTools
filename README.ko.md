@@ -43,7 +43,7 @@ unt ❯ exit
 | `--json` | 스크립트에서 쓰기 좋게 결과를 JSON으로 출력 |
 | `-q, --quiet` | 안내 문구 없이 결과만 출력 |
 | `--verbose` | 실행한 시스템 명령 같은 내부 동작을 자세히 출력 |
-| `-V, --version` | 버전 출력 |
+| `-V, --version` | 버전 번호 출력 (더 자세한 정보는 [`unt version`](#version)) |
 | `-h, --help` | 도움말 출력 |
 
 출력이 터미널이 아니거나 `NO_COLOR` 환경 변수가 있으면 색이 자동으로 꺼집니다.
@@ -418,6 +418,37 @@ $ unt conns --udp
 
 `--resolve`는 서로 다른 상대 주소마다 역방향 DNS로 이름을 찾고, 한 번에 최대 16개씩 조회합니다. 시스템 DNS에 닿지 못하는 환경에서는 `ip` 명령과 같은 방식으로 DNS-over-HTTPS로 넘어갑니다. 역방향 레코드가 없는 서버 주소가 많아 이름이 비어 있는 것은 정상입니다.
 
+### version
+
+설치된 버전과 플랫폼, `unt`를 설치한 방식을 보여줍니다. `--check`를 주면 GitHub에 더 새 릴리스가 있는지도 묻고, 있으면 설치한 방식에 맞는 업데이트 명령과 릴리스 노트 링크를 보여줍니다.
+
+```console
+$ unt version                   # 버전, 플랫폼, 설치 방식
+$ unt version --check           # GitHub에서 새 릴리스도 확인
+$ unt version --check --json    # 스크립트용: updateAvailable과 업데이트 명령
+```
+
+| 옵션 | 설명 |
+| --- | --- |
+| `--check` | GitHub에 최신 릴리스를 묻고 업데이트 방법을 보여줌 |
+
+`--check`가 없으면 `version`은 어디에도 아무것도 보내지 않고, `unt`가 스스로 업데이트를 확인하는 일도 없습니다. `--check`는 GitHub API(`api.github.com`)에 요청을 한 번 보내고 답을 10초까지 기다립니다. GitHub는 로그인하지 않은 요청을 IP 주소마다 한 시간에 60번까지 받아 주며, 이 한도에 걸리면 언제 다시 시도하면 되는지 알려 줍니다. 아래 설치 방식들이 모두 정식 릴리스만 받으므로 정식 릴리스만 알립니다.
+
+GitHub에 닿지 못하거나 예상과 다른 답을 받을 때만 종료 코드가 1입니다. 새 버전이 있어도 0이므로, 스크립트에서는 `--json`의 `updateAvailable`을 읽으세요.
+
+설치 방식은 패키지 관리자를 실행하지 않고, 실행 파일이 놓인 곳으로 알아냅니다.
+
+| 설치 방식 | 알아보는 방법 | 보여주는 업데이트 명령 |
+| --- | --- | --- |
+| apt | `/usr/bin/unt`, dpkg에 등록됨, 저장소가 켜져 있음 | `sudo apt update && sudo apt install --only-upgrade unt` |
+| `.deb` 파일 | `/usr/bin/unt`, dpkg에 등록됨, 저장소 없음 | 새 `.deb`를 받아 `sudo apt install ./unt_<버전>_<아키텍처>.deb` |
+| Homebrew | `…/Cellar/unt/<버전>/bin/unt` | `brew upgrade unt` |
+| winget | `…\WinGet\Packages\…` 또는 `…\WinGet\Links\…` | `winget upgrade JAEJUN090210.UranusNetTools` |
+| 설치 스크립트 | `~/.local/bin/unt`, `/usr/local/bin/unt`, `%LOCALAPPDATA%\Programs\unt\unt.exe` | 같은 설치 스크립트 명령 (`/usr/local/bin`이면 `sudo`) |
+| 그 밖 | | 이 플랫폼용 압축 파일 주소와 바꿀 파일 |
+
+`apt-mark hold`로 고정한 패키지나 버전을 고정한 `unt@<버전>` formula는 그렇다고 표시하고, 업데이트 명령이 고정을 먼저 풀거나 formula를 바꿉니다. winget은 Microsoft가 검토한 뒤에야 새 버전을 내주므로 릴리스 후 며칠 걸릴 수 있습니다.
+
 ## 설치
 
 `unt`는 Node.js를 함께 담은 실행 파일 하나라서 따로 설치할 것이 없습니다. Windows 10 이상(x64), macOS 13.5 이상(Apple 실리콘, Intel), glibc 2.28 이상인 Linux(x64, arm64)에서 동작합니다.
@@ -429,6 +460,8 @@ $ unt conns --udp
 | Ubuntu, Debian | [apt](#apt-ubuntu-debian) |
 | macOS | [Homebrew](#homebrew-macos) |
 | 모든 플랫폼 | [직접 내려받기](#직접-내려받기) |
+
+새 버전이 나왔는지, 가진 것을 어떻게 업데이트하는지는 언제든 `unt version --check`로 확인할 수 있습니다.
 
 ### 설치 스크립트
 

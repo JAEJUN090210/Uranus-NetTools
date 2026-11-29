@@ -14,6 +14,7 @@ import { createPingCommand } from '../commands/ping';
 import { createScanCommand } from '../commands/scan';
 import { createSweepCommand } from '../commands/sweep';
 import { createTraceCommand } from '../commands/trace';
+import { createVersionCommand } from '../commands/version';
 import { createWhoisCommand } from '../commands/whois';
 import { createColors, shouldUseColor } from '../ui/colors';
 import type { Runtime } from './runtime';
@@ -43,6 +44,7 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
     ],
   },
   { heading: 'Local:', commands: [createLocalCommand, createConnsCommand] },
+  { heading: 'Other:', commands: [createVersionCommand] },
 ];
 
 export function createProgram(

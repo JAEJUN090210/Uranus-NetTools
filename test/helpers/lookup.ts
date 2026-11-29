@@ -1,9 +1,11 @@
-import { createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpServer, type IncomingHttpHeaders } from 'node:http';
 import { type AddressInfo, createServer as createTcpServer } from 'node:net';
 
 export interface JsonRoute {
   readonly status?: number;
   readonly body: unknown;
+  /** 더 보낼 응답 머리글입니다. (요청 제한 정보 등) */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 /** 경로별로 정해진 JSON을 돌려주는 로컬 HTTP 서버를 엽니다. RDAP 서버를 흉내 낼 때 씁니다. */
@@ -13,6 +15,7 @@ export async function serveJson(routes: (base: string) => Record<string, JsonRou
     const route = table[request.url ?? ''];
     response.writeHead(route?.status ?? (route === undefined ? 404 : 200), {
       'content-type': 'application/rdap+json',
+      ...route?.headers,
     });
     response.end(JSON.stringify(route?.body ?? { errorCode: 404 }));
   });
@@ -37,6 +40,7 @@ export interface ApiRequest {
   readonly method: string;
   readonly url: URL;
   readonly body: string;
+  readonly headers: IncomingHttpHeaders;
 }
 
 /**
@@ -52,9 +56,14 @@ export async function serveApi(handler: (request: ApiRequest) => JsonRoute | Pro
     });
     request.on('end', () => {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-      Promise.resolve(handler({ method: request.method ?? 'GET', url, body }))
+      Promise.resolve(
+        handler({ method: request.method ?? 'GET', url, body, headers: request.headers }),
+      )
         .then((route) => {
-          response.writeHead(route.status ?? 200, { 'content-type': 'application/json' });
+          response.writeHead(route.status ?? 200, {
+            'content-type': 'application/json',
+            ...route.headers,
+          });
           response.end(JSON.stringify(route.body));
         })
         .catch(() => {

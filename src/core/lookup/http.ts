@@ -17,6 +17,8 @@ export interface JsonResponse {
   readonly url: string;
   /** JSON이 아니면 undefined입니다. */
   readonly body: unknown;
+  /** 요청 제한(GitHub의 x-ratelimit-*) 같은 정보를 읽을 때 씁니다. */
+  readonly headers: Headers;
 }
 
 /** JSON을 받아옵니다. 시간 초과와 연결 실패는 사용자가 이해할 수 있는 에러로 바꿉니다. */
@@ -50,7 +52,12 @@ async function requestJson(
       signal: AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs)]),
     });
     const text = await response.text();
-    return { status: response.status, url: response.url || url, body: parseJson(text) };
+    return {
+      status: response.status,
+      url: response.url || url,
+      body: parseJson(text),
+      headers: response.headers,
+    };
   } catch (error) {
     throw toNetworkError(error, new URL(url).host, options);
   }
