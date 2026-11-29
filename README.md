@@ -43,7 +43,7 @@ unt ❯ exit
 | `--json` | Print results as JSON for scripts |
 | `-q, --quiet` | Print results only, without hints |
 | `--verbose` | Print details such as the system commands being run |
-| `-V, --version` | Print the version |
+| `-V, --version` | Print the version number ([`unt version`](#version) shows more) |
 | `-h, --help` | Show help |
 
 Colors turn off automatically when the output is not a terminal or the `NO_COLOR` environment variable is set.
@@ -418,6 +418,37 @@ The process number is always shown. `--names` turns it into a program name as we
 
 `--resolve` looks up the host name of each distinct remote address through reverse DNS, at most 16 at a time. Where the system DNS servers cannot be reached, it falls back to DNS-over-HTTPS the same way `ip` does. Many server addresses have no reverse record, so a missing name is normal.
 
+### version
+
+Shows the installed version, the platform, and how `unt` was installed. With `--check`, it also asks GitHub whether a newer release is out and, if so, prints the command that updates `unt` the way it was installed, with a link to the release notes.
+
+```console
+$ unt version                   # version, platform and install method
+$ unt version --check           # also look for a newer release on GitHub
+$ unt version --check --json    # updateAvailable and the update command, for scripts
+```
+
+| Option | Description |
+| --- | --- |
+| `--check` | Ask GitHub for the latest release and show how to update |
+
+Without `--check`, `version` sends nothing anywhere, and `unt` never checks for updates on its own. `--check` sends one request to the GitHub API (`api.github.com`) and waits up to 10 seconds for the answer. GitHub accepts 60 such requests an hour from one IP address without signing in; when that limit is reached, `unt` says when to try again. Only stable releases are offered, because those are what every install method below delivers.
+
+The check exits with 1 only when it cannot reach GitHub or gets an unexpected answer. An available update still exits with 0, so scripts should read `updateAvailable` from `--json`.
+
+The install method is worked out from where the executable is, without running any package manager:
+
+| Installed with | Recognized by | Update command shown |
+| --- | --- | --- |
+| apt | `/usr/bin/unt`, registered with dpkg, repository enabled | `sudo apt update && sudo apt install --only-upgrade unt` |
+| `.deb` file | `/usr/bin/unt`, registered with dpkg, no repository | Download the new `.deb`, then `sudo apt install ./unt_<version>_<arch>.deb` |
+| Homebrew | `…/Cellar/unt/<version>/bin/unt` | `brew upgrade unt` |
+| winget | `…\WinGet\Packages\…` or `…\WinGet\Links\…` | `winget upgrade JAEJUN090210.UranusNetTools` |
+| Install script | `~/.local/bin/unt`, `/usr/local/bin/unt`, or `%LOCALAPPDATA%\Programs\unt\unt.exe` | The same install script command (with `sudo` for `/usr/local/bin`) |
+| Anything else | | The archive for your platform, and which file to replace |
+
+A package held with `apt-mark hold`, or a pinned `unt@<version>` formula, is marked as such, and the update command releases the hold or swaps the formula first. winget offers a new version only after Microsoft reviews it, which can take a few days after a release.
+
 ## Installation
 
 `unt` ships as a single executable with Node.js built in, so nothing else needs to be installed. It runs on Windows 10 or later (x64), macOS 13.5 or later (Apple silicon and Intel), and Linux with glibc 2.28 or later (x64 and arm64).
@@ -429,6 +460,8 @@ The process number is always shown. `--names` turns it into a program name as we
 | Ubuntu, Debian | [apt](#apt-ubuntu-debian) |
 | macOS | [Homebrew](#homebrew-macos) |
 | Any | [Direct download](#direct-download) |
+
+To see whether a newer version is out and how to update the copy you have, run `unt version --check`.
 
 ### Install script
 
