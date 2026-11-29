@@ -15,7 +15,7 @@ Uranus-NetTools(`unt`)는 Windows, Linux, macOS에서 동작하는 커맨드라�
 | --- | --- |
 | **연결 진단** | ping(시스템 ICMP 또는 TCP 핸드셰이크), traceroute, TCP 포트 연결 확인, 지연시간 측정 |
 | **스캔** | TCP connect 포트 스캔, LAN 호스트 탐색(서브넷 스윕), 서비스 배너 확인 |
-| **조회** | DNS 레코드(A, AAAA, MX, TXT 등), WHOIS, IP 위치와 ASN, HTTP 헤더, TLS 인증서 |
+| **조회** | DNS 레코드(A, AAAA, MX, TXT 등), WHOIS, IP 위치와 ASN, AS 라우팅과 RPKI, HTTP 헤더, TLS 인증서 |
 | **로컬 정보** | 네트워크 인터페이스와 주소, 공인 IP, 기본 게이트웨이, 현재 연결과 대기 중인 포트 |
 
 - **두 가지 실행 방식**: 스크립트와 파이프에 쓰기 좋은 서브커맨드, 입력 기록이 남는 대화형 셸
@@ -288,6 +288,35 @@ $ unt ip google.com -6    # IPv6 주소만
 
 호스트 이름과 AS 번호는 시스템 DNS 서버에 묻습니다. 시스템 DNS 서버에 직접 닿지 못하면(Windows에서 일부 VPN을 쓸 때 생깁니다) HTTPS로 공개 DNS-over-HTTPS 서버(dns.google, 안 되면 cloudflare-dns.com)에 대신 묻고, 사설 주소의 호스트 이름은 생략합니다.
 
+### asn
+
+AS 번호가 지금 인터넷에서 어떻게 라우팅되는지 보여줍니다. AS 이름, 국가, 등록 기관과 함께 그 AS가 광고 중인 IPv4·IPv6 대역과 대역별 RPKI 유효성, 업스트림·피어·다운스트림으로 나눈 이웃 AS가 나옵니다. `whois AS15169`가 그 번호를 누가 등록했는지 보여준다면, `asn`은 그 번호가 BGP에서 무엇을 하는지 보여줍니다.
+
+```console
+$ unt asn AS15169          # 15169만 써도 됩니다
+$ unt asn 8.8.8.8          # 이 주소를 광고하는 AS
+$ unt asn AS4766 -6        # IPv6 대역만
+$ unt asn AS15169 --all    # 모든 대역과 이웃
+```
+
+| 옵션 | 설명 |
+| --- | --- |
+| `-W, --timeout <ms>` | 요청마다 응답을 기다리는 시간 (기본값: 20000) |
+| `-a, --all` | 모든 대역과 이웃을 보여줌 |
+| `-y, --yes` | 묻지 않고 보여주는 모든 대역의 RPKI를 확인 |
+| `--visibility` | RIS 피어 몇 곳이 이 AS를 보는지도 보여줌 (느림) |
+| `-4, --ipv4` / `-6, --ipv6` | IPv4 또는 IPv6 대역만 보여줌 |
+
+기본으로 주소 체계마다 가장 큰 대역 10개, 이웃 묶음마다 AS 경로에 가장 많이 나온 이웃 5개를 보여주고, 제목에 전체 개수를 적습니다. `--json`에도 같은 목록이 들어가며, 전부 필요하면 `--all`을 함께 씁니다.
+
+**RPKI.** 대역마다 경로 원점 검증(RFC 6811) 결과를 보여줍니다. 그 AS의 ROA가 대역을 덮으면 `valid`, 대역을 덮는 ROA는 있지만 이 AS에 이 길이를 허락하는 것이 없으면 `invalid`, 덮는 ROA가 없으면 `not found`입니다. `asn`은 먼저 그 AS의 ROA를 한 번에 받아 대부분의 대역을 직접 판정합니다. 그 ROA가 덮지 않는 대역은 RIPEstat의 검증기에 하나씩 묻는데, 화면에 나오는 대역만 묻고 나머지는 `not checked`로 셉니다. `--all`이면 모든 대역을 확인합니다. 이때 요청이 500회를 넘으면 먼저 묻고(`--yes`면 묻지 않음), 파이프나 스크립트처럼 물을 수 없는 환경에서는 확인하지 않은 채로 둡니다.
+
+**이웃.** 이웃 목록은 RIPE RIS가 모은 AS 경로에서 이 AS 바로 옆에 나온 AS입니다. 이웃이 업스트림(provider), 피어, 다운스트림(customer) 중 무엇인지는 BGP 데이터로 한 달에 한 번 관계를 추론하는 CAIDA AS Rank에서 가져옵니다. CAIDA에 관계가 없는 이웃은 미분류(Unclassified)로 보여줍니다.
+
+**데이터를 보내는 곳.** `asn`은 AS 번호를 [RIPEstat Data API](https://stat.ripe.net/docs/data-api/)(라우팅과 RPKI)와 [CAIDA AS Rank API](https://api.asrank.caida.org/v2/docs)(관계와 이름)로 보냅니다. RIPEstat에는 이용 규칙에 따라 `sourceapp=uranus-nettools`로 앱을 밝히고, 동시에 8개까지만 요청합니다. 두 서비스 모두 키 없이 무료로 쓸 수 있습니다. RIPEstat [이용 약관](https://www.ripe.net/about-us/legal/ripestat-service-terms-and-conditions/)은 네트워크 분석, 모니터링, 디버깅, 연구 목적의 사용을 허용하지만 허가 없이 그 데이터로 상업용 제품을 만드는 것은 금지하고, CAIDA [이용 약관](https://www.caida.org/about/legal/aua/public_aua/)은 그 데이터를 쓴 출판물에 출처를 밝히도록 합니다. 국가, 등록 기관, 할당일은 `ip`처럼 Team Cymru에 DNS로 묻습니다. IP 주소를 넣으면 Team Cymru DNS로 그 주소의 AS를 찾은 뒤 RIPEstat과 CAIDA에는 AS 번호만 보냅니다. 사설·예약 주소와 AS 번호는 어디에도 보내지 않습니다. 조회 중 일부가 실패해도 나머지 정보는 경고와 함께 보여주고, 종료 코드는 1입니다.
+
+`--visibility`는 RIS 피어 몇 곳이 이 AS를 보는지 RIPEstat에 묻습니다. RIPEstat이 이를 계산하는 데 10~40초씩 걸리는 일이 많아 기본으로는 묻지 않으며, 이 요청만은 60초(`-W`가 더 길면 그만큼)까지 기다립니다.
+
 ### geoip
 
 IP 주소의 대략적인 위치를 보여줍니다. 국가, 지역, 도시, 좌표와 OpenStreetMap 링크, 시간대, 네트워크, 알려진 프록시·VPN인지가 나옵니다. 도메인을 넣으면 그 도메인의 모든 주소를 표로 보여줍니다.
@@ -434,6 +463,13 @@ $ sudo apt install unt
 
 새 버전은 `sudo apt upgrade`로 받습니다. amd64와 arm64용 패키지가 있고, Ubuntu 20.04와 Debian 11 이후 버전에 설치됩니다.
 
+저장소에는 최근 10개 버전이 남아 있고 `apt list -a unt`로 볼 수 있습니다. 이 가운데 하나를 설치하려면 버전을 붙입니다. 패키지를 고정(hold)해 두면 `sudo apt-mark unhold unt`를 할 때까지 `sudo apt upgrade`가 바꾸지 않습니다.
+
+```console
+$ sudo apt install unt=1.0.1
+$ sudo apt-mark hold unt
+```
+
 ### Homebrew (macOS)
 
 ```console
@@ -441,6 +477,13 @@ $ brew install jaejun090210/tap/unt
 ```
 
 새 버전은 `brew upgrade`로 받습니다.
+
+릴리스마다 그 버전에 고정한 formula `unt@<버전>`도 함께 올라가고, `brew upgrade`는 이 formula를 바꾸지 않습니다. 같은 `unt` 명령을 설치하므로 다른 버전이 있으면 먼저 지웁니다.
+
+```console
+$ brew uninstall unt
+$ brew install jaejun090210/tap/unt@1.0.1
+```
 
 ### 직접 내려받기
 

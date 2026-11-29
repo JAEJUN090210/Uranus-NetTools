@@ -85,8 +85,8 @@ writeFileSync(
     `Homepage: ${HOMEPAGE}`,
     `Description: ${pkg.description}`,
     ' Uranus-NetTools (unt) puts everyday network diagnostic, scanning and lookup',
-    ' tools behind one command: ping, trace, scan, sweep, dns, whois, ip, geoip,',
-    ' info, http, cert, local and conns. It needs no administrator rights.',
+    ' tools behind one command: ping, trace, scan, sweep, dns, whois, ip, asn,',
+    ' geoip, info, http, cert, local and conns. It needs no administrator rights.',
     '',
   ].join('\n'),
 );

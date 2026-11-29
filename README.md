@@ -15,7 +15,7 @@ Uranus-NetTools (`unt`) is a cross-platform command-line network toolkit. It bun
 | --- | --- |
 | **Diagnostics** | Ping (system ICMP or TCP handshake), traceroute, TCP port connectivity check, latency measurement |
 | **Scanning** | TCP connect port scan, LAN host discovery (subnet sweep), service banner grabbing |
-| **Lookup** | DNS records (A, AAAA, MX, TXT, ...), WHOIS, IP geolocation and ASN, HTTP headers, TLS certificates |
+| **Lookup** | DNS records (A, AAAA, MX, TXT, ...), WHOIS, IP geolocation and ASN, AS routing and RPKI, HTTP headers, TLS certificates |
 | **Local info** | Network interfaces and addresses, public IP, default gateway, active connections and listening ports |
 
 - **Two ways to run**: one-shot subcommands for scripts and pipes, or an interactive shell with history.
@@ -288,6 +288,35 @@ Private and reserved addresses are never sent to outside services. If one of the
 
 Host names and AS numbers are looked up through the system's DNS servers. When those cannot be reached directly (this happens with some VPNs on Windows), the lookups go over HTTPS to public DNS-over-HTTPS resolvers (dns.google, then cloudflare-dns.com) instead, and private addresses are shown without host names.
 
+### asn
+
+Shows how an AS number is routed on the internet right now: its name, country and registry, the IPv4 and IPv6 prefixes it announces with their RPKI validity, and its neighbors split into upstreams, peers and downstreams. `whois AS15169` tells you who registered the number; `asn` tells you what it does in BGP.
+
+```console
+$ unt asn AS15169          # or just 15169
+$ unt asn 8.8.8.8          # the AS that announces this address
+$ unt asn AS4766 -6        # only the IPv6 prefixes
+$ unt asn AS15169 --all    # every prefix and neighbor
+```
+
+| Option | Description |
+| --- | --- |
+| `-W, --timeout <ms>` | Time to wait for each request (default: 20000) |
+| `-a, --all` | List every prefix and neighbor |
+| `-y, --yes` | Check every listed prefix against RPKI without asking |
+| `--visibility` | Also show how many RIS peers see the AS (slow) |
+| `-4, --ipv4` / `-6, --ipv6` | Show only IPv4 or IPv6 prefixes |
+
+By default each address family shows its 10 largest prefixes, and each group of neighbors its 5 busiest ones (by the number of AS paths they appear in), with the totals in the headings. `--json` holds the same lists; add `--all` to get everything.
+
+**RPKI.** Each prefix gets its route origin validation state (RFC 6811): `valid` when a ROA of the AS covers it, `invalid` when ROAs cover it but none allows this AS at this length, and `not found` when no ROA covers it. `asn` first downloads the ROAs of the AS in one request and decides most prefixes itself. Prefixes those ROAs do not cover are checked one by one with RIPEstat's validator, but only the ones on screen; the rest are counted as `not checked`. With `--all` every prefix is checked. When that takes more than 500 requests, `asn` asks first (`--yes` skips the question), and where it cannot ask, such as in a pipe or a script, it leaves them unchecked.
+
+**Neighbors.** The neighbors are the ASes seen next to this one in the AS paths collected by RIPE RIS. Whether a neighbor is an upstream (provider), a peer or a downstream (customer) comes from CAIDA AS Rank, which infers these relationships from BGP data once a month. Neighbors it has no relationship for are listed as unclassified.
+
+**Where the data comes from.** `asn` sends the AS number to the [RIPEstat Data API](https://stat.ripe.net/docs/data-api/) for routing and RPKI data and to the [CAIDA AS Rank API](https://api.asrank.caida.org/v2/docs) for relationships and names. As RIPEstat asks, it identifies itself with `sourceapp=uranus-nettools` and sends at most 8 requests at a time. Both services are free and need no API key. RIPEstat's [terms](https://www.ripe.net/about-us/legal/ripestat-service-terms-and-conditions/) allow network analysis, monitoring, debugging and research, but not commercial products built on its data without permission, and CAIDA's [acceptable use agreement](https://www.caida.org/about/legal/aua/public_aua/) asks publications that use its data to cite it. The country, registry and allocation date come from Team Cymru over DNS, like `ip`. Given an IP address, `asn` finds its AS through Team Cymru's DNS and sends only the AS number to RIPEstat and CAIDA. Private and reserved addresses and AS numbers are not sent anywhere. If one of the lookups fails, the rest are still shown with a warning and the exit code is 1.
+
+`--visibility` asks RIPEstat how many RIS peers see the AS. RIPEstat often takes 10 to 40 seconds to work that out, so it is off by default, and this one request waits up to 60 seconds (or `-W`, if that is longer).
+
 ### geoip
 
 Shows the approximate location of an IP address: country, region, city, coordinates with an OpenStreetMap link, time zone, network and whether it is a known proxy or VPN. Give it a domain to see every address of that domain in a table.
@@ -434,6 +463,13 @@ $ sudo apt install unt
 
 New versions arrive with `sudo apt upgrade`. The packages are built for amd64 and arm64 and install on Ubuntu 20.04, Debian 11, and newer.
 
+The repository keeps the 10 most recent versions, which `apt list -a unt` shows. To install one of them, add its version. Holding the package keeps `sudo apt upgrade` from replacing it until you run `sudo apt-mark unhold unt`:
+
+```console
+$ sudo apt install unt=1.0.1
+$ sudo apt-mark hold unt
+```
+
 ### Homebrew (macOS)
 
 ```console
@@ -441,6 +477,13 @@ $ brew install jaejun090210/tap/unt
 ```
 
 New versions arrive with `brew upgrade`.
+
+Every release is also published as a formula pinned to its version, `unt@<version>`, which `brew upgrade` leaves alone. It installs the same `unt` command, so uninstall any other version first:
+
+```console
+$ brew uninstall unt
+$ brew install jaejun090210/tap/unt@1.0.1
+```
 
 ### Direct download
 
