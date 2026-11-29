@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import pkg from '../package.json' with { type: 'json' };
-import { APT_COMPONENT, APT_KEY_FILE, APT_SUITE, PAGES_URL } from './lib/pages';
+import { APT_COMPONENT, APT_KEY_FILE, APT_SUITE, APT_VERSIONS, PAGES_URL } from './lib/pages';
 
 // 사용법: tsx scripts/build-site.ts   (apt 저장소는 build-apt-repo.ts가 따로 만듭니다)
 // GitHub Pages에 올릴 첫 페이지(index.html)를 쓰고, 설치 스크립트를 dist/site에 복사합니다.
@@ -31,12 +31,12 @@ const methods: readonly Method[] = [
   {
     title: 'Linux and macOS',
     commands: [`curl -fsSL ${PAGES_URL}/install.sh | sh`],
-    note: 'Installs to ~/.local/bin without sudo and adds it to your PATH. Run it again to update.',
+    note: 'Installs to ~/.local/bin without sudo and adds it to your PATH. Run it again to update. To install a specific version, pipe it to UNT_VERSION=<version> sh instead.',
   },
   {
     title: 'Windows (PowerShell)',
     commands: [`irm ${PAGES_URL}/install.ps1 | iex`],
-    note: 'Installs to %LOCALAPPDATA%\\Programs\\unt without administrator rights and adds it to your PATH. Run it again to update.',
+    note: "Installs to %LOCALAPPDATA%\\Programs\\unt without administrator rights and adds it to your PATH. Run it again to update. To install a specific version, run $env:UNT_VERSION = '<version>' first.",
   },
   {
     title: 'Ubuntu and Debian (amd64, arm64)',
@@ -47,12 +47,12 @@ const methods: readonly Method[] = [
       'sudo apt update',
       'sudo apt install unt',
     ],
-    note: 'Later versions arrive with sudo apt upgrade.',
+    note: `Later versions arrive with sudo apt upgrade. The repository keeps the ${String(APT_VERSIONS)} most recent versions; to install one of them, add its version, as in sudo apt install unt=<version>.`,
   },
   {
     title: 'macOS (Homebrew)',
     commands: ['brew install jaejun090210/tap/unt'],
-    note: 'Later versions arrive with brew upgrade.',
+    note: 'Later versions arrive with brew upgrade. To stay on one version, install the formula pinned to it instead, as in brew install jaejun090210/tap/unt@<version>.',
   },
 ];
 

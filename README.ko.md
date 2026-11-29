@@ -434,6 +434,13 @@ $ sudo apt install unt
 
 새 버전은 `sudo apt upgrade`로 받습니다. amd64와 arm64용 패키지가 있고, Ubuntu 20.04와 Debian 11 이후 버전에 설치됩니다.
 
+저장소에는 최근 10개 버전이 남아 있고 `apt list -a unt`로 볼 수 있습니다. 이 가운데 하나를 설치하려면 버전을 붙입니다. 패키지를 고정(hold)해 두면 `sudo apt-mark unhold unt`를 할 때까지 `sudo apt upgrade`가 바꾸지 않습니다.
+
+```console
+$ sudo apt install unt=1.0.1
+$ sudo apt-mark hold unt
+```
+
 ### Homebrew (macOS)
 
 ```console
@@ -441,6 +448,13 @@ $ brew install jaejun090210/tap/unt
 ```
 
 새 버전은 `brew upgrade`로 받습니다.
+
+릴리스마다 그 버전에 고정한 formula `unt@<버전>`도 함께 올라가고, `brew upgrade`는 이 formula를 바꾸지 않습니다. 같은 `unt` 명령을 설치하므로 다른 버전이 있으면 먼저 지웁니다.
+
+```console
+$ brew uninstall unt
+$ brew install jaejun090210/tap/unt@1.0.1
+```
 
 ### 직접 내려받기
 

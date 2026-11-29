@@ -115,8 +115,8 @@ hotfix/31_scan-timeout
 4. 태그가 올라가면 [Release 워크플로](.github/workflows/release.yml)가 나머지를 처리합니다.
    - Windows x64, Linux x64·arm64, macOS arm64·x64용 실행 파일과 `.deb`를 빌드하고 실제로 실행해 봅니다.
    - GitHub Release `🚀 :: vX.Y.Z`를 만들고 파일과 `SHA256SUMS`를 올립니다.
-   - 안내 페이지와 설치 스크립트(`install.sh`, `install.ps1`), 서명한 apt 저장소를 GitHub Pages에 올립니다.
-   - Homebrew tap(`JAEJUN090210/homebrew-tap`)의 formula를 새 버전으로 바꿉니다.
+   - 안내 페이지와 설치 스크립트(`install.sh`, `install.ps1`), 서명한 apt 저장소를 GitHub Pages에 올립니다. apt 저장소에는 이전 릴리스의 `.deb`도 받아 최근 10개 버전을 남깁니다(`scripts/lib/pages.ts`의 `APT_VERSIONS`).
+   - Homebrew tap(`JAEJUN090210/homebrew-tap`)의 `unt` formula를 새 버전으로 바꾸고, 버전을 고정한 `unt@X.Y.Z` formula를 이전 릴리스 것까지 모두 다시 만들어 올립니다.
    - winget-pkgs에 새 버전 PR을 보냅니다.
 5. 자동으로 만들어진 Release 본문을 변경 내용에 맞게 다듬습니다.
 
