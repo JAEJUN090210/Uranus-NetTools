@@ -4,6 +4,7 @@ import {
   compareBySize,
   countAddresses,
   covers,
+  formatAddress,
   type Prefix,
   parsePrefix,
 } from '../../../src/core/asn/prefix';
@@ -42,6 +43,31 @@ describe('parsePrefix', () => {
       expect(parsePrefix(text)).toBeUndefined();
     },
   );
+});
+
+describe('formatAddress', () => {
+  const network = (text: string) => prefix(text).network;
+
+  it('writes IPv4 addresses as dotted quads', () => {
+    expect(formatAddress(0x08080800n, 4)).toBe('8.8.8.0');
+    expect(formatAddress(0n, 4)).toBe('0.0.0.0');
+    expect(formatAddress(0xffffffffn, 4)).toBe('255.255.255.255');
+  });
+
+  it('writes IPv6 addresses in the RFC 5952 form', () => {
+    expect(formatAddress(network('2001:0DB8:0000:0000:0000:0000:0000:0001/128'), 6)).toBe(
+      '2001:db8::1',
+    );
+    expect(formatAddress(0n, 6)).toBe('::');
+    expect(formatAddress(network('2600:1f14::/35'), 6)).toBe('2600:1f14::');
+    expect(formatAddress(network('::1/128'), 6)).toBe('::1');
+  });
+
+  it('shortens only the longest run of zero groups, and the first one on a tie', () => {
+    expect(formatAddress(network('2001:db8:0:1:1:1:1:1/128'), 6)).toBe('2001:db8:0:1:1:1:1:1');
+    expect(formatAddress(network('2001:0:0:1:0:0:1:1/128'), 6)).toBe('2001::1:0:0:1:1');
+    expect(formatAddress(network('2001:db8:0:0:1:0:0:0/128'), 6)).toBe('2001:db8:0:0:1::');
+  });
 });
 
 describe('covers', () => {

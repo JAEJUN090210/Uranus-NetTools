@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { UserError } from '../../src/cli/errors';
 import type { CommandGroup } from '../../src/cli/program';
 import { runCommand } from '../../src/cli/run';
 import { createInfoCommand, type InfoServices } from '../../src/commands/info';
+import type { CloudRanges } from '../../src/core/cloud/store';
 import { freeIpApi } from '../../src/core/geo/providers';
 import type { DomainRecord, IpRecord, Registration } from '../../src/core/lookup/records';
 import { freeIpApiGoogle } from '../fixtures/geo';
@@ -12,6 +13,12 @@ import { createTestRuntime } from '../helpers/runtime';
 
 let groups: readonly CommandGroup[] = [];
 let close: () => Promise<void> = () => Promise.resolve();
+/** 클라우드 목록 대신 쓰는 가짜입니다. 기본은 어느 목록에도 없는 것으로 둡니다. */
+let clouds: CloudRanges;
+
+beforeEach(() => {
+  clouds = { match: () => undefined, complete: true, errors: [] };
+});
 
 function missing(): Promise<never> {
   return Promise.reject(Object.assign(new Error('queryTxt ENOTFOUND'), { code: 'ENOTFOUND' }));
@@ -74,6 +81,7 @@ function servicesFor(geoBase: string): InfoServices {
             { address: '10.0.0.1', family: 4 },
           ])
         : Promise.reject(new UserError(`cannot resolve ${host}`)),
+    clouds: () => Promise.resolve(clouds),
     providers: [freeIpApi(`${geoBase}/free/`)],
   };
 }
@@ -127,6 +135,35 @@ describe('unt info', () => {
     expect(stdout).toMatch(/^City\s+Mountain View$/m);
     expect(stdout.match(/^Country/gm)).toHaveLength(1);
     expect(stdout.match(/^ASN/gm)).toHaveLength(1);
+  });
+
+  it('shows the cloud of an address in the details and at the end of the table', async () => {
+    clouds = {
+      match: (address) =>
+        address === '8.8.8.8'
+          ? { provider: 'Google', services: [], prefix: '8.8.8.0/24' }
+          : undefined,
+      complete: true,
+      errors: [],
+    };
+    const one = await info(['8.8.8.8']);
+    const domain = await info(['example.test']);
+
+    expect(one.stdout).toMatch(/^Cloud\s+Google$/m);
+    expect(domain.stdout).toMatch(/^ADDRESS\s+HOSTNAME\s+ASN\s+ORGANIZATION\s+LOCATION\s+CLOUD$/m);
+    expect(domain.stdout).toMatch(/^8\.8\.8\.8\s+.*Mountain View, California, US\s+Google$/m);
+    expect(domain.stdout).toMatch(/^10\.0\.0\.1\s+.*\s+-$/m);
+  });
+
+  it('warns about cloud lists it could not get and lists them in the JSON errors', async () => {
+    const error = 'cloud ranges: Oracle: HTTP 500 from docs.oracle.com';
+    clouds = { match: () => undefined, complete: false, errors: [error] };
+    const text = await info(['8.8.8.8']);
+    const json = await info(['example.test', '--json']);
+
+    expect(text.code).toBe(1);
+    expect(text.stderr).toContain(`⚠ ${error}`);
+    expect(JSON.parse(json.stdout) as unknown).toMatchObject({ errors: [error] });
   });
 
   it('skips locations with --no-geo', async () => {
