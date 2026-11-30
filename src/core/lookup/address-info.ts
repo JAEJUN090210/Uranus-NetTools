@@ -1,5 +1,7 @@
 import { BlockList, isIP } from 'node:net';
 
+import type { CloudMatch } from '../cloud/ranges';
+import type { CloudRanges } from '../cloud/store';
 import { type AsnInfo, lookupAsn, type TxtResolver } from './cymru';
 import type { IpRecord } from './records';
 import type { LookupContext, RegistrationService } from './registration';
@@ -13,6 +15,11 @@ export interface AddressInfo {
   readonly hostname?: string;
   readonly asn?: AsnInfo;
   readonly registration?: IpRecord;
+  /**
+   * 주소가 든 클라우드 공개 목록입니다. null은 확인했지만 어느 목록에도 없다는 뜻이고,
+   * 확인하지 않았거나(--no-cloud, 사설 주소) 목록을 받지 못해 알 수 없으면 없습니다.
+   */
+  readonly cloud?: CloudMatch | null;
   /** 실패한 조회입니다. 나머지 정보는 그대로 보여줍니다. */
   readonly errors: readonly string[];
 }
@@ -28,6 +35,8 @@ export interface AddressSources {
   readonly resolveTxt: TxtResolver;
   /** local은 사설·예약 주소인지 여부입니다. 공개 DNS로는 내부망 이름을 묻지 않습니다. */
   readonly reverse: (address: string, local: boolean) => Promise<string[]>;
+  /** 클라우드 공개 IP 목록입니다. 처음 부를 때 목록을 읽습니다. 없으면(--no-cloud) 판별하지 않습니다. */
+  readonly clouds?: () => Promise<CloudRanges>;
 }
 
 function familyType(address: string): 'ipv4' | 'ipv6' {
@@ -99,11 +108,18 @@ export async function lookupAddress(
   };
 
   // 사설·예약 주소는 공개 등록 정보가 없으므로 역방향 DNS(OS 해석기)만 조회합니다.
-  const [hostnames, asn, registration] = await Promise.all([
+  const { clouds } = sources;
+  const [hostnames, asn, registration, ranges] = await Promise.all([
     attempt('reverse DNS', () => sources.reverse(address, reserved)),
     reserved ? undefined : attempt('ASN', () => lookupAsn(address, family, sources.resolveTxt)),
     reserved ? undefined : attempt('RDAP', () => sources.registration(address, family, context)),
+    reserved || clouds === undefined ? undefined : attempt('cloud ranges', clouds),
   ]);
+  // 목록에 없더라도 받지 못한 목록이 있으면 클라우드가 아니라고 단정하지 않습니다.
+  const cloud =
+    ranges === undefined
+      ? undefined
+      : (ranges.match(address, family) ?? (ranges.complete ? null : undefined));
 
   return {
     address,
@@ -112,6 +128,7 @@ export async function lookupAddress(
     ...(hostnames?.[0] === undefined ? {} : { hostname: hostnames[0] }),
     ...(asn === undefined ? {} : { asn }),
     ...(registration === undefined ? {} : { registration }),
+    ...(cloud === undefined ? {} : { cloud }),
     errors,
   };
 }

@@ -20,6 +20,7 @@ export class Output {
   readonly symbols: Symbols;
   readonly colors: Colors;
   private readonly errorColors: Colors;
+  private statusShown = false;
 
   constructor(
     private readonly runtime: Runtime,
@@ -84,6 +85,25 @@ export class Output {
   debug(text: string): void {
     if (this.verbose) {
       this.runtime.stderr.write(`${this.errorColors.dim(`debug: ${text}`)}\n`);
+    }
+  }
+
+  /**
+   * 기다리는 동안 하는 일을 표준 에러에 한 줄로 잠깐 보여줍니다. 결과를 출력하기 전에 clearStatus로 지웁니다.
+   * 터미널이 아니거나 --json, --quiet, --verbose(따로 자세히 알리므로)이면 그리지 않습니다.
+   */
+  status(text: string): void {
+    if (this.json || this.quiet || this.verbose || this.runtime.stderr.isTTY !== true) {
+      return;
+    }
+    this.runtime.stderr.write(`\r\u001b[2K${this.errorColors.dim(text)}`);
+    this.statusShown = true;
+  }
+
+  clearStatus(): void {
+    if (this.statusShown) {
+      this.runtime.stderr.write('\r\u001b[2K');
+      this.statusShown = false;
     }
   }
 

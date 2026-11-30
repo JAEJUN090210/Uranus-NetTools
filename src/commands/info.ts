@@ -3,6 +3,7 @@ import { Command, Option } from 'commander';
 import { UserError } from '../cli/errors';
 import { parsePositiveInteger } from '../cli/parsers';
 import type { Runtime } from '../cli/runtime';
+import { loadCloudRanges } from '../core/cloud/store';
 import { createLocator, type Located, type LocateOptions } from '../core/geo/locate';
 import { defaultGeoProviders, type GeoLocation, type GeoProvider } from '../core/geo/providers';
 import {
@@ -18,11 +19,17 @@ import { parseLookupTarget } from '../core/lookup/target';
 import { type IpFamily, resolveAllAddresses } from '../core/resolve';
 import type { Column } from '../ui/table';
 import { Output } from '../ui/output';
+import { addCloudOptions, type CloudOptions, createCloudSession } from './cloud-ranges';
 import type { IpServices } from './ip';
-import { addressFields, describePlace, domainFields, locationFields } from './lookup-format';
+import {
+  addressFields,
+  describeCloud,
+  describePlace,
+  domainFields,
+  locationFields,
+} from './lookup-format';
 
-interface InfoOptions {
-  readonly timeout: number;
+interface InfoOptions extends CloudOptions {
   /** --no-geo이면 false입니다. */
   readonly geo: boolean;
   readonly ipv4?: boolean;
@@ -47,10 +54,11 @@ export function createInfoCommand(
     registration: createRegistrationService(),
     dns: createDnsTools,
     resolveAll: resolveAllAddresses,
+    clouds: loadCloudRanges,
     providers: defaultGeoProviders(),
   },
 ): Command {
-  return new Command('info')
+  const info = new Command('info')
     .description('show the registration, network and location of a domain or IP address at once')
     .argument('<target>', 'domain name or IP address')
     .addOption(
@@ -62,8 +70,9 @@ export function createInfoCommand(
     .addOption(
       new Option('-4, --ipv4', 'use only the IPv4 addresses of a domain').conflicts('ipv6'),
     )
-    .addOption(new Option('-6, --ipv6', 'use only the IPv6 addresses of a domain'))
-    .action(async (input: string, options: InfoOptions, command: Command) => {
+    .addOption(new Option('-6, --ipv6', 'use only the IPv6 addresses of a domain'));
+  return addCloudOptions(info).action(
+    async (input: string, options: InfoOptions, command: Command) => {
       const output = new Output(runtime, command.optsWithGlobals());
       const target = parseLookupTarget(input);
       if (target.kind === 'asn') {
@@ -81,10 +90,12 @@ export function createInfoCommand(
         },
       };
       const dns = services.dns(options.timeout, runtime.signal, debug);
+      const clouds = createCloudSession(runtime, output, services.clouds, options);
       const sources = {
         registration: createRegistrationLookup(services.registration),
         resolveTxt: dns.resolveTxt,
         reverse: dns.reverse,
+        ...(clouds.load === undefined ? {} : { clouds: clouds.load }),
       };
       const locate = options.geo ? createLocator(services.providers) : undefined;
       const locateOptions: LocateOptions = {
@@ -121,6 +132,7 @@ export function createInfoCommand(
 
       if (target.kind === 'ip') {
         const entry = await describe(target.address, target.family);
+        warnings.push(...(await clouds.errors()));
         output.result({ query: input, ...entry, errors: [...entry.errors, ...warnings] }, () => {
           const { location } = entry;
           // 위치 서비스의 국가가 등록 정보의 국가보다 자세하므로 위치가 있으면 그쪽을 씁니다.
@@ -148,6 +160,7 @@ export function createInfoCommand(
           describe(address, addressFamily),
         ),
       );
+      warnings.push(...(await clouds.errors()));
 
       const json = {
         query: input,
@@ -171,7 +184,7 @@ export function createInfoCommand(
           if (registration !== undefined) {
             output.line();
           }
-          output.table(entries, entryColumns(output, options.geo));
+          output.table(entries, entryColumns(output, options.geo, entries));
         }
         if (registration !== undefined) {
           output.hint(`registration: ${registration.source.toUpperCase()} ${registration.server}`);
@@ -179,7 +192,8 @@ export function createInfoCommand(
         printSources(output, entries);
       });
       report(runtime, output, entries, warnings);
-    });
+    },
+  );
 }
 
 function printSources(output: Output, entries: readonly InfoEntry[]): void {
@@ -207,7 +221,11 @@ function report(
   runtime.exitCode = failed ? 1 : 0;
 }
 
-function entryColumns(output: Output, withLocation: boolean): Column<InfoEntry>[] {
+function entryColumns(
+  output: Output,
+  withLocation: boolean,
+  entries: readonly InfoEntry[],
+): Column<InfoEntry>[] {
   const columns: Column<InfoEntry>[] = [
     { header: 'ADDRESS', value: (entry) => entry.address },
     { header: 'HOSTNAME', value: (entry) => entry.hostname ?? '-' },
@@ -225,6 +243,13 @@ function entryColumns(output: Output, withLocation: boolean): Column<InfoEntry>[
       header: 'LOCATION',
       value: (entry) =>
         entry.location === undefined ? '-' : (describePlace(entry.location) ?? '-'),
+    });
+  }
+  // 어느 주소도 클라우드 목록에 없으면 빈 열을 보여주지 않습니다.
+  if (entries.some((entry) => entry.cloud != null)) {
+    columns.push({
+      header: 'CLOUD',
+      value: (entry) => (entry.cloud == null ? '-' : describeCloud(entry.cloud)),
     });
   }
   return columns;
