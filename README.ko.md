@@ -15,7 +15,7 @@ Uranus-NetTools(`unt`)는 Windows, Linux, macOS에서 동작하는 커맨드라�
 | --- | --- |
 | **연결 진단** | ping(시스템 ICMP 또는 TCP 핸드셰이크), 통화 품질(MOS) 추정, traceroute, TCP 포트 연결 확인, 지연시간 측정 |
 | **스캔** | TCP connect 포트 스캔, LAN 호스트 탐색(서브넷 스윕), 서비스 배너 확인 |
-| **조회** | DNS 레코드(A, AAAA, MX, TXT 등), WHOIS, IP 위치와 ASN, AS 라우팅과 RPKI, HTTP 헤더, TLS 인증서 |
+| **조회** | DNS 레코드(A, AAAA, MX, TXT 등), WHOIS, IP 위치·ASN·클라우드, AS 라우팅과 RPKI, HTTP 헤더, TLS 인증서 |
 | **로컬 정보** | 네트워크 인터페이스와 주소, 공인 IP, 기본 게이트웨이, 현재 연결과 대기 중인 포트 |
 
 - **두 가지 실행 방식**: 스크립트와 파이프에 쓰기 좋은 서브커맨드, 입력 기록이 남는 대화형 셸
@@ -284,7 +284,7 @@ $ unt whois example.com --raw            # 서버가 보낸 원본 응답
 
 ### ip
 
-IP 주소가 어느 네트워크에 속하는지 보여줍니다. 호스트 이름(역방향 DNS), 그 주소를 광고하는 AS 번호와 BGP 대역([Team Cymru](https://www.team-cymru.com/ip-asn-mapping)), 등록된 소유 기관과 신고 연락처(RDAP)가 나옵니다. 도메인을 넣으면 그 도메인의 모든 IPv4·IPv6 주소를 표로 보여줍니다. 위치는 조회하지 않습니다.
+IP 주소가 어느 네트워크에 속하는지 보여줍니다. 호스트 이름(역방향 DNS), 그 주소를 광고하는 AS 번호와 BGP 대역([Team Cymru](https://www.team-cymru.com/ip-asn-mapping)), 등록된 소유 기관과 신고 연락처(RDAP), 그리고 `AWS · EC2 · ap-northeast-2`처럼 어느 클라우드의 주소인지가 나옵니다. 도메인을 넣으면 그 도메인의 모든 IPv4·IPv6 주소를 표로 보여줍니다. 위치는 조회하지 않습니다.
 
 ```console
 $ unt ip 8.8.8.8          # 주소 하나의 자세한 정보
@@ -296,10 +296,28 @@ $ unt ip google.com -6    # IPv6 주소만
 | --- | --- |
 | `-W, --timeout <ms>` | 조회마다 응답을 기다리는 시간 (기본값: 10000) |
 | `-4, --ipv4` / `-6, --ipv6` | 도메인의 IPv4 또는 IPv6 주소만 사용 |
+| `--no-cloud` | 클라우드 판별을 건너뜀. 클라우드 IP 목록도 내려받지 않음 |
+| `--refresh-clouds` | 하루를 기다리지 않고 지금 클라우드 IP 목록이 바뀌었는지 확인 |
 
 사설·예약 주소는 외부 서비스로 보내지 않습니다. 조회 중 일부가 실패해도 나머지 정보는 경고와 함께 보여주고, 종료 코드는 1입니다.
 
 호스트 이름과 AS 번호는 시스템 DNS 서버에 묻습니다. 시스템 DNS 서버에 직접 닿지 못하면(Windows에서 일부 VPN을 쓸 때 생깁니다) HTTPS로 공개 DNS-over-HTTPS 서버(dns.google, 안 되면 cloudflare-dns.com)에 대신 묻고, 사설 주소의 호스트 이름은 생략합니다.
+
+클라우드는 각 업체가 공개하는 IP 대역 목록으로 판별합니다. `unt`는 목록이 처음 필요할 때 내려받아(모두 합쳐 약 8 MB) 캐시 폴더에 두고, 하루에 한 번 바뀌었는지 확인합니다. 바뀌지 않은 목록은 다시 받지 않습니다. 판별은 내 컴퓨터에서 목록과 맞춰 보는 방식이라 조회한 주소가 밖으로 나가지 않습니다. 어느 목록에도 없는 주소는 Cloud 줄이 나오지 않습니다.
+
+| 업체 | 목록 | 보여주는 정보 |
+| --- | --- | --- |
+| AWS | [ip-ranges.json](https://ip-ranges.amazonaws.com/ip-ranges.json) | 서비스와 리전 |
+| Azure | [서비스 태그](https://www.microsoft.com/en-us/download/details.aspx?id=56519) | 서비스 태그와 리전 |
+| Google Cloud | [cloud.json](https://www.gstatic.com/ipranges/cloud.json) | 리전 |
+| Google | [goog.json](https://www.gstatic.com/ipranges/goog.json) | Google 자체 서비스(검색, Gmail, 8.8.8.8). Google Cloud 주소가 아닐 때만 |
+| Oracle | [public_ip_ranges.json](https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json) | 태그와 리전 |
+| Cloudflare | [IP 대역 API](https://api.cloudflare.com/client/v4/ips) | 업체 이름만 |
+| DigitalOcean, Linode, Vultr | [DigitalOcean](https://www.digitalocean.com/geo/google.csv), [Linode](https://geoip.linode.com/), [Vultr](https://geofeed.constant.com/?csv)의 geofeed | 도시와 국가 |
+
+이름은 목록에 적힌 그대로(`EC2`, `CLOUDFRONT`, `AppService`) 보여주므로 목록에서 찾아보거나 방화벽 규칙에 바로 쓸 수 있습니다. Alibaba Cloud나 Hetzner처럼 목록을 공개하지 않는 업체는 AS 이름으로만 알 수 있습니다.
+
+목록은 Linux에서는 `$XDG_CACHE_HOME/unt`(없으면 `~/.cache/unt`), macOS에서는 `~/Library/Caches/unt`, Windows에서는 `%LOCALAPPDATA%\unt\cache`에 둡니다. 다른 폴더를 쓰려면 `UNT_CACHE_DIR`을 설정합니다. 목록을 새로 받지 못하면 전에 받아 둔 것을 씁니다. 받아 둔 것도 없으면 그 업체만 빼고 판별하며, 경고를 띄우고 종료 코드는 1입니다.
 
 ### asn
 
@@ -348,7 +366,7 @@ $ unt geoip google.com
 
 ### info
 
-도메인이나 IP 주소의 정보를 한 번에 보여줍니다. 도메인은 등록 정보(등록 기관, 날짜, 네임서버)를 요약하고, 모든 주소를 호스트 이름, AS 번호, 소유 기관, 위치와 함께 표로 보여줍니다. IP 주소는 `ip`와 `geoip`의 내용을 합쳐서 보여줍니다.
+도메인이나 IP 주소의 정보를 한 번에 보여줍니다. 도메인은 등록 정보(등록 기관, 날짜, 네임서버)를 요약하고, 모든 주소를 호스트 이름, AS 번호, 소유 기관, 위치, 클라우드와 함께 표로 보여줍니다. IP 주소는 `ip`와 `geoip`의 내용을 합쳐서 보여줍니다.
 
 ```console
 $ unt info google.com
@@ -361,6 +379,10 @@ $ unt info google.com --no-geo   # 주소를 위치 서비스로 보내지 않�
 | `-W, --timeout <ms>` | 조회마다 응답을 기다리는 시간 (기본값: 10000) |
 | `--no-geo` | 위치 조회 생략 |
 | `-4, --ipv4` / `-6, --ipv6` | 도메인의 IPv4 또는 IPv6 주소만 사용 |
+| `--no-cloud` | 클라우드 판별을 건너뜀. 클라우드 IP 목록도 내려받지 않음 |
+| `--refresh-clouds` | 하루를 기다리지 않고 지금 클라우드 IP 목록이 바뀌었는지 확인 |
+
+클라우드는 [`ip`](#ip)와 같은 목록으로 판별합니다.
 
 조회 중 일부가 실패해도 나머지 정보는 경고와 함께 보여주고, 종료 코드는 1입니다.
 
