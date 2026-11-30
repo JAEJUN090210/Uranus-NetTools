@@ -13,10 +13,10 @@ Uranus-NetTools(`unt`)는 Windows, Linux, macOS에서 동작하는 커맨드라�
 
 | 분류 | 도구 |
 | --- | --- |
-| **연결 진단** | ping(시스템 ICMP 또는 TCP 핸드셰이크), traceroute, TCP 포트 연결 확인, 지연시간 측정 |
+| **연결 진단** | ping(시스템 ICMP 또는 TCP 핸드셰이크), 통화 품질(MOS) 추정, traceroute, TCP 포트 연결 확인, 지연시간 측정 |
 | **스캔** | TCP connect 포트 스캔, LAN 호스트 탐색(서브넷 스윕), 서비스 배너 확인 |
-| **조회** | DNS 레코드(A, AAAA, MX, TXT 등), WHOIS, IP 위치와 ASN, AS 라우팅과 RPKI, HTTP 헤더, TLS 인증서 |
-| **로컬 정보** | 네트워크 인터페이스와 주소, 공인 IP, 기본 게이트웨이, 현재 연결과 대기 중인 포트 |
+| **조회** | DNS 레코드(A, AAAA, MX, TXT 등), WHOIS, IP 위치·ASN·클라우드, AS 라우팅과 RPKI, HTTP 헤더, TLS 인증서 |
+| **로컬 정보** | 네트워크 인터페이스와 주소, 공인 IP, 기본 게이트웨이, 현재 연결과 대기 중인 포트, 인터페이스별 실시간 대역폭 |
 
 - **두 가지 실행 방식**: 스크립트와 파이프에 쓰기 좋은 서브커맨드, 입력 기록이 남는 대화형 셸
 - **사람도 기계도 읽기 쉬운 출력**: 기본은 컬러 표, 스크립트용으로는 `--json`
@@ -43,7 +43,7 @@ unt ❯ exit
 | `--json` | 스크립트에서 쓰기 좋게 결과를 JSON으로 출력 |
 | `-q, --quiet` | 안내 문구 없이 결과만 출력 |
 | `--verbose` | 실행한 시스템 명령 같은 내부 동작을 자세히 출력 |
-| `-V, --version` | 버전 출력 |
+| `-V, --version` | 버전 번호 출력 (더 자세한 정보는 [`unt version`](#version)) |
 | `-h, --help` | 도움말 출력 |
 
 출력이 터미널이 아니거나 `NO_COLOR` 환경 변수가 있으면 색이 자동으로 꺼집니다.
@@ -68,19 +68,32 @@ $ unt ping google.com -t                 # Ctrl+C까지 계속
 $ unt ping example.com --tcp             # TCP 443 포트
 $ unt ping example.com -p 22             # TCP 22 포트
 $ unt ping google.com 1.1.1.1 8.8.8.8    # 여러 호스트를 표로 비교
+$ unt ping google.com --mos              # 통화 품질 점수 (20번 전송)
 ```
 
 | 옵션 | 설명 |
 | --- | --- |
-| `-c, --count <n>` | 호스트마다 보낼 횟수 (기본값: 4) |
+| `-c, --count <n>` | 호스트마다 보낼 횟수 (기본값: 4, `--mos`이면 20) |
 | `-t, --continuous` | Ctrl+C를 누를 때까지 계속 전송 |
 | `-i, --interval <seconds>` | 전송 간격(초) (기본값: 1) |
 | `-W, --timeout <ms>` | 응답을 기다리는 시간 (기본값: 2000) |
 | `--tcp` | ICMP 대신 TCP 연결 시간을 측정 |
 | `-p, --port <port>` | TCP 포트, `--tcp` 포함 (기본값: 443) |
 | `-4, --ipv4` / `-6, --ipv6` | IPv4 또는 IPv6만 사용 |
+| `--mos` | 지연·지터·손실로 통화 품질(MOS)을 추정 |
 
 요약에는 손실률, 최소/평균/최대, 지터, p95, 응답 시간 스파크라인이 나옵니다. 응답을 하나도 받지 못한 호스트가 있으면 종료 코드는 1입니다.
+
+`--mos`를 주면 요약에 통화 품질 추정 점수가, 비교 표에 MOS 열이 붙어 "이 회선으로 통화(또는 게임)가 괜찮을까?"에 숫자로 답합니다. 점수는 1~4.5 사이의 MOS(평균 의견 점수)이고, 여러 네트워크 모니터링 도구가 쓰는 ITU-T G.107 E-모델 간략식으로 계산합니다.
+
+- 유효 지연 = 평균 왕복 시간 + 2 × 지터 + 10 ms
+- R = 93.2 − 유효 지연 / 40, 유효 지연이 160 ms 이상이면 93.2 − (유효 지연 − 120) / 10
+- 손실 1%마다 R에서 2.5를 뺌
+- MOS = 1 + 0.035 R + 0.000007 R (R − 60) (100 − R)
+
+점수 옆 등급은 ITU-T G.109의 R 구간을 따릅니다. `excellent`(R 90 이상), `good`(80 이상), `fair`(70 이상), `poor`(60 이상), `bad`입니다.
+
+점수는 실제 통화를 잰 값이 아닌 추정치입니다. 통화는 UDP 패킷을 1초에 50개쯤 보내고 품질이 코덱과 지터 버퍼에도 달려 있지만, ping은 1초에 한 번 보냅니다. 이 식은 왕복 시간 전체를 지연으로 세므로 먼 호스트에 엄격합니다. 게임은 통화보다 왕복 시간과 지터에 더 민감하니 그 숫자도 함께 보세요. 표본이 적으면 점수가 흔들리므로 `--mos`는 `-c`가 없으면 20번 보내고, 20번보다 적게 보냈으면 안내를 덧붙입니다. 응답을 하나도 받지 못한 호스트는 점수를 내지 않습니다(JSON에서는 `null`). `--tcp`와 함께 쓰면 TCP 연결 시간으로 추정합니다. `--verbose`는 점수를 계산한 과정을 보여주고, `--json`은 호스트마다 `"mos": { "score", "r", "rating" }`를 덧붙입니다.
 
 ### trace
 
@@ -271,7 +284,7 @@ $ unt whois example.com --raw            # 서버가 보낸 원본 응답
 
 ### ip
 
-IP 주소가 어느 네트워크에 속하는지 보여줍니다. 호스트 이름(역방향 DNS), 그 주소를 광고하는 AS 번호와 BGP 대역([Team Cymru](https://www.team-cymru.com/ip-asn-mapping)), 등록된 소유 기관과 신고 연락처(RDAP)가 나옵니다. 도메인을 넣으면 그 도메인의 모든 IPv4·IPv6 주소를 표로 보여줍니다. 위치는 조회하지 않습니다.
+IP 주소가 어느 네트워크에 속하는지 보여줍니다. 호스트 이름(역방향 DNS), 그 주소를 광고하는 AS 번호와 BGP 대역([Team Cymru](https://www.team-cymru.com/ip-asn-mapping)), 등록된 소유 기관과 신고 연락처(RDAP), 그리고 `AWS · EC2 · ap-northeast-2`처럼 어느 클라우드의 주소인지가 나옵니다. 도메인을 넣으면 그 도메인의 모든 IPv4·IPv6 주소를 표로 보여줍니다. 위치는 조회하지 않습니다.
 
 ```console
 $ unt ip 8.8.8.8          # 주소 하나의 자세한 정보
@@ -283,10 +296,28 @@ $ unt ip google.com -6    # IPv6 주소만
 | --- | --- |
 | `-W, --timeout <ms>` | 조회마다 응답을 기다리는 시간 (기본값: 10000) |
 | `-4, --ipv4` / `-6, --ipv6` | 도메인의 IPv4 또는 IPv6 주소만 사용 |
+| `--no-cloud` | 클라우드 판별을 건너뜀. 클라우드 IP 목록도 내려받지 않음 |
+| `--refresh-clouds` | 하루를 기다리지 않고 지금 클라우드 IP 목록이 바뀌었는지 확인 |
 
 사설·예약 주소는 외부 서비스로 보내지 않습니다. 조회 중 일부가 실패해도 나머지 정보는 경고와 함께 보여주고, 종료 코드는 1입니다.
 
 호스트 이름과 AS 번호는 시스템 DNS 서버에 묻습니다. 시스템 DNS 서버에 직접 닿지 못하면(Windows에서 일부 VPN을 쓸 때 생깁니다) HTTPS로 공개 DNS-over-HTTPS 서버(dns.google, 안 되면 cloudflare-dns.com)에 대신 묻고, 사설 주소의 호스트 이름은 생략합니다.
+
+클라우드는 각 업체가 공개하는 IP 대역 목록으로 판별합니다. `unt`는 목록이 처음 필요할 때 내려받아(모두 합쳐 약 8 MB) 캐시 폴더에 두고, 하루에 한 번 바뀌었는지 확인합니다. 바뀌지 않은 목록은 다시 받지 않습니다. 판별은 내 컴퓨터에서 목록과 맞춰 보는 방식이라 조회한 주소가 밖으로 나가지 않습니다. 어느 목록에도 없는 주소는 Cloud 줄이 나오지 않습니다.
+
+| 업체 | 목록 | 보여주는 정보 |
+| --- | --- | --- |
+| AWS | [ip-ranges.json](https://ip-ranges.amazonaws.com/ip-ranges.json) | 서비스와 리전 |
+| Azure | [서비스 태그](https://www.microsoft.com/en-us/download/details.aspx?id=56519) | 서비스 태그와 리전 |
+| Google Cloud | [cloud.json](https://www.gstatic.com/ipranges/cloud.json) | 리전 |
+| Google | [goog.json](https://www.gstatic.com/ipranges/goog.json) | Google 자체 서비스(검색, Gmail, 8.8.8.8). Google Cloud 주소가 아닐 때만 |
+| Oracle | [public_ip_ranges.json](https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json) | 태그와 리전 |
+| Cloudflare | [IP 대역 API](https://api.cloudflare.com/client/v4/ips) | 업체 이름만 |
+| DigitalOcean, Linode, Vultr | [DigitalOcean](https://www.digitalocean.com/geo/google.csv), [Linode](https://geoip.linode.com/), [Vultr](https://geofeed.constant.com/?csv)의 geofeed | 도시와 국가 |
+
+이름은 목록에 적힌 그대로(`EC2`, `CLOUDFRONT`, `AppService`) 보여주므로 목록에서 찾아보거나 방화벽 규칙에 바로 쓸 수 있습니다. Alibaba Cloud나 Hetzner처럼 목록을 공개하지 않는 업체는 AS 이름으로만 알 수 있습니다.
+
+목록은 Linux에서는 `$XDG_CACHE_HOME/unt`(없으면 `~/.cache/unt`), macOS에서는 `~/Library/Caches/unt`, Windows에서는 `%LOCALAPPDATA%\unt\cache`에 둡니다. 다른 폴더를 쓰려면 `UNT_CACHE_DIR`을 설정합니다. 목록을 새로 받지 못하면 전에 받아 둔 것을 씁니다. 받아 둔 것도 없으면 그 업체만 빼고 판별하며, 경고를 띄우고 종료 코드는 1입니다.
 
 ### asn
 
@@ -335,7 +366,7 @@ $ unt geoip google.com
 
 ### info
 
-도메인이나 IP 주소의 정보를 한 번에 보여줍니다. 도메인은 등록 정보(등록 기관, 날짜, 네임서버)를 요약하고, 모든 주소를 호스트 이름, AS 번호, 소유 기관, 위치와 함께 표로 보여줍니다. IP 주소는 `ip`와 `geoip`의 내용을 합쳐서 보여줍니다.
+도메인이나 IP 주소의 정보를 한 번에 보여줍니다. 도메인은 등록 정보(등록 기관, 날짜, 네임서버)를 요약하고, 모든 주소를 호스트 이름, AS 번호, 소유 기관, 위치, 클라우드와 함께 표로 보여줍니다. IP 주소는 `ip`와 `geoip`의 내용을 합쳐서 보여줍니다.
 
 ```console
 $ unt info google.com
@@ -348,6 +379,10 @@ $ unt info google.com --no-geo   # 주소를 위치 서비스로 보내지 않�
 | `-W, --timeout <ms>` | 조회마다 응답을 기다리는 시간 (기본값: 10000) |
 | `--no-geo` | 위치 조회 생략 |
 | `-4, --ipv4` / `-6, --ipv6` | 도메인의 IPv4 또는 IPv6 주소만 사용 |
+| `--no-cloud` | 클라우드 판별을 건너뜀. 클라우드 IP 목록도 내려받지 않음 |
+| `--refresh-clouds` | 하루를 기다리지 않고 지금 클라우드 IP 목록이 바뀌었는지 확인 |
+
+클라우드는 [`ip`](#ip)와 같은 목록으로 판별합니다.
 
 조회 중 일부가 실패해도 나머지 정보는 경고와 함께 보여주고, 종료 코드는 1입니다.
 
@@ -405,6 +440,74 @@ $ unt conns --udp
 
 `--resolve`는 서로 다른 상대 주소마다 역방향 DNS로 이름을 찾고, 한 번에 최대 16개씩 조회합니다. 시스템 DNS에 닿지 못하는 환경에서는 `ip` 명령과 같은 방식으로 DNS-over-HTTPS로 넘어갑니다. 역방향 레코드가 없는 서버 주소가 많아 이름이 비어 있는 것은 정상입니다.
 
+### traffic
+
+인터페이스별로 지금 받는(RX)·보내는(TX) 속도를 `nload`나 `bmon`처럼 1초마다 갱신해 보여줍니다. "지금 뭔가 대역폭을 쓰고 있나?"를 확인할 때 씁니다.
+
+```console
+$ unt traffic                 # Ctrl+C까지 실시간 표시
+$ unt traffic eth0            # 인터페이스 하나 (정확한 이름 또는 이름 일부)
+$ unt traffic wsl -c 10       # 10번 재고 멈춤
+$ unt traffic --bytes         # Mbps 대신 MB/s
+$ unt traffic --packets       # 초당 패킷
+$ unt traffic --errors        # 오류·드롭 수도 표시
+$ unt traffic --json          # 5번 잰 뒤 스크립트용 JSON 출력
+```
+
+| 옵션 | 설명 |
+| --- | --- |
+| `-i, --interval <seconds>` | 측정 간격(초) (기본값: 1) |
+| `-c, --count <n>` | 이만큼 재고 멈춤 (기본값: 터미널에서는 Ctrl+C까지, 그 외에는 5) |
+| `-a, --all` | 루프백과 주소 없는 인터페이스도 표시 |
+| `--bytes` | 초당 비트 대신 초당 바이트(kB/s, MB/s)로 표시 |
+| `--packets` | 초당 비트 대신 초당 패킷으로 표시 |
+| `--errors` | 측정하는 동안 생긴 오류·드롭 수 열 추가 |
+
+터미널에서는 표를 간격마다 제자리에서 다시 그립니다. 인터페이스마다 RX와 TX 두 줄이고, 마지막 구간의 속도(NOW), 시작부터의 평균·최대, 최근 속도를 그린 스파크라인을 보여줍니다. `Ctrl+C`로 멈추면 실시간 표가 NOW 대신 주고받은 총량(TOTAL)을 넣은 최종 표로 바뀝니다. 출력을 파이프나 파일로 보내거나 `--json`을 주면 5번(또는 `-c`만큼) 잰 뒤 최종 표를 한 번 출력합니다.
+
+속도는 SI 단위(1 kbps = 1000 bit/s)입니다. 스파크라인의 가장 높은 막대는 적어도 100 kbps를 뜻하므로, 쉬고 있는 인터페이스의 잔잔한 통신은 막대를 채우지 않고 바닥에 머뭅니다.
+
+기본으로는 `local`과 같은 기준으로 실제 주소가 있는 인터페이스만 보여주고, `--all`이면 루프백을 비롯한 나머지도 모두 보여줍니다. 인자로 준 이름은 대소문자를 가리지 않고 맞춥니다. 정확히 같은 이름이 있으면 그 인터페이스만, 없으면 이름에 그 글자가 들어 있는 인터페이스를 모두 보여주므로 `unt traffic wsl`로 `vEthernet (WSL (Hyper-V firewall))`을 고를 수 있습니다. 이름으로 고른 인터페이스는 주소가 없어도 보여줍니다. 측정 중에 새로 생긴 인터페이스(VPN 연결 등)는 다음 갱신부터 표에 들어가고, 사라진 인터페이스는 줄을 남긴 채 현재 속도를 `-`로 표시합니다.
+
+`--errors`는 시작한 뒤로 깨져서 들어온 패킷(ERRORS)과 시스템이 버린 패킷(DROPS)을 셉니다. 드롭은 이 컴퓨터가 쓰지 않는 프로토콜의 패킷처럼 무해한 이유로도 늘어나니 참고로만 보세요. 깨진 패킷은 대개 케이블 불량, 전파 간섭, 드라이버 문제를 뜻하므로 `--errors`가 없어도 경고합니다. macOS는 받기 드롭을 알려주지 않아 그 칸은 `-`입니다.
+
+카운터는 운영체제에서 읽습니다. Node.js가 이 값을 알려주지 않기 때문입니다. Linux는 `/proc/net/dev`, macOS는 `netstat -ibnd`, Windows는 .NET 네트워크 인터페이스 통계를 쓰고, Windows에서는 측정하는 동안 PowerShell 프로세스 하나를 띄워 두고 읽습니다(PowerShell은 시작에만 0.3초쯤 걸려서 매번 새로 띄우지 않습니다). 관리자 권한이 필요 없고 아무 데도 데이터를 보내지 않습니다. 어느 프로그램이 대역폭을 쓰는지는 다루지 않습니다. Linux와 Windows에서는 프로세스별 사용량을 읽는 데 관리자 권한이 필요하기 때문입니다. 연결을 연 프로그램은 `unt conns --names`로 볼 수 있습니다.
+
+JSON은 표시 옵션과 상관없이 속도를 초당 비트와 초당 패킷으로, 총량을 바이트와 패킷 수로 주고, 회차마다 잰 값도 함께 담습니다. 시스템이 알려주지 않는 값은 `null`입니다.
+
+측정이 끝나거나 Ctrl+C로 멈추면 종료 코드는 0이고, 준 이름에 맞는 인터페이스가 없거나 카운터를 읽지 못하면 1입니다.
+
+### version
+
+설치된 버전과 플랫폼, `unt`를 설치한 방식을 보여줍니다. `--check`를 주면 GitHub에 더 새 릴리스가 있는지도 묻고, 있으면 설치한 방식에 맞는 업데이트 명령과 릴리스 노트 링크를 보여줍니다.
+
+```console
+$ unt version                   # 버전, 플랫폼, 설치 방식
+$ unt version --check           # GitHub에서 새 릴리스도 확인
+$ unt version --check --json    # 스크립트용: updateAvailable과 업데이트 명령
+```
+
+| 옵션 | 설명 |
+| --- | --- |
+| `--check` | GitHub에 최신 릴리스를 묻고 업데이트 방법을 보여줌 |
+
+`--check`가 없으면 `version`은 어디에도 아무것도 보내지 않고, `unt`가 스스로 업데이트를 확인하는 일도 없습니다. `--check`는 GitHub API(`api.github.com`)에 요청을 한 번 보내고 답을 10초까지 기다립니다. GitHub는 로그인하지 않은 요청을 IP 주소마다 한 시간에 60번까지 받아 주며, 이 한도에 걸리면 언제 다시 시도하면 되는지 알려 줍니다. 아래 설치 방식들이 모두 정식 릴리스만 받으므로 정식 릴리스만 알립니다.
+
+GitHub에 닿지 못하거나 예상과 다른 답을 받을 때만 종료 코드가 1입니다. 새 버전이 있어도 0이므로, 스크립트에서는 `--json`의 `updateAvailable`을 읽으세요.
+
+설치 방식은 패키지 관리자를 실행하지 않고, 실행 파일이 놓인 곳으로 알아냅니다.
+
+| 설치 방식 | 알아보는 방법 | 보여주는 업데이트 명령 |
+| --- | --- | --- |
+| apt | `/usr/bin/unt`, dpkg에 등록됨, 저장소가 켜져 있음 | `sudo apt update && sudo apt install --only-upgrade unt` |
+| `.deb` 파일 | `/usr/bin/unt`, dpkg에 등록됨, 저장소 없음 | 새 `.deb`를 받아 `sudo apt install ./unt_<버전>_<아키텍처>.deb` |
+| Homebrew | `…/Cellar/unt/<버전>/bin/unt` | `brew upgrade unt` |
+| winget | `…\WinGet\Packages\…` 또는 `…\WinGet\Links\…` | `winget upgrade JAEJUN090210.UranusNetTools` |
+| 설치 스크립트 | `~/.local/bin/unt`, `/usr/local/bin/unt`, `%LOCALAPPDATA%\Programs\unt\unt.exe` | 같은 설치 스크립트 명령 (`/usr/local/bin`이면 `sudo`) |
+| 그 밖 | | 이 플랫폼용 압축 파일 주소와 바꿀 파일 |
+
+`apt-mark hold`로 고정한 패키지나 버전을 고정한 `unt@<버전>` formula는 그렇다고 표시하고, 업데이트 명령이 고정을 먼저 풀거나 formula를 바꿉니다. winget은 Microsoft가 검토한 뒤에야 새 버전을 내주므로 릴리스 후 며칠 걸릴 수 있습니다.
+
 ## 설치
 
 `unt`는 Node.js를 함께 담은 실행 파일 하나라서 따로 설치할 것이 없습니다. Windows 10 이상(x64), macOS 13.5 이상(Apple 실리콘, Intel), glibc 2.28 이상인 Linux(x64, arm64)에서 동작합니다.
@@ -416,6 +519,8 @@ $ unt conns --udp
 | Ubuntu, Debian | [apt](#apt-ubuntu-debian) |
 | macOS | [Homebrew](#homebrew-macos) |
 | 모든 플랫폼 | [직접 내려받기](#직접-내려받기) |
+
+새 버전이 나왔는지, 가진 것을 어떻게 업데이트하는지는 언제든 `unt version --check`로 확인할 수 있습니다.
 
 ### 설치 스크립트
 

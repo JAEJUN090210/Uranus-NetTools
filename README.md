@@ -13,10 +13,10 @@ Uranus-NetTools (`unt`) is a cross-platform command-line network toolkit. It bun
 
 | Category | Tools |
 | --- | --- |
-| **Diagnostics** | Ping (system ICMP or TCP handshake), traceroute, TCP port connectivity check, latency measurement |
+| **Diagnostics** | Ping (system ICMP or TCP handshake), call quality (MOS) estimate, traceroute, TCP port connectivity check, latency measurement |
 | **Scanning** | TCP connect port scan, LAN host discovery (subnet sweep), service banner grabbing |
-| **Lookup** | DNS records (A, AAAA, MX, TXT, ...), WHOIS, IP geolocation and ASN, AS routing and RPKI, HTTP headers, TLS certificates |
-| **Local info** | Network interfaces and addresses, public IP, default gateway, active connections and listening ports |
+| **Lookup** | DNS records (A, AAAA, MX, TXT, ...), WHOIS, IP geolocation, ASN and cloud provider, AS routing and RPKI, HTTP headers, TLS certificates |
+| **Local info** | Network interfaces and addresses, public IP, default gateway, active connections and listening ports, live bandwidth per interface |
 
 - **Two ways to run**: one-shot subcommands for scripts and pipes, or an interactive shell with history.
 - **Human and machine friendly**: colored tables by default, `--json` for scripting.
@@ -43,7 +43,7 @@ unt ❯ exit
 | `--json` | Print results as JSON for scripts |
 | `-q, --quiet` | Print results only, without hints |
 | `--verbose` | Print details such as the system commands being run |
-| `-V, --version` | Print the version |
+| `-V, --version` | Print the version number ([`unt version`](#version) shows more) |
 | `-h, --help` | Show help |
 
 Colors turn off automatically when the output is not a terminal or the `NO_COLOR` environment variable is set.
@@ -68,19 +68,32 @@ $ unt ping google.com -t                 # until Ctrl+C
 $ unt ping example.com --tcp             # TCP port 443
 $ unt ping example.com -p 22             # TCP port 22
 $ unt ping google.com 1.1.1.1 8.8.8.8    # compare hosts in a table
+$ unt ping google.com --mos              # call quality score (20 probes)
 ```
 
 | Option | Description |
 | --- | --- |
-| `-c, --count <n>` | Probes per host (default: 4) |
+| `-c, --count <n>` | Probes per host (default: 4, or 20 with `--mos`) |
 | `-t, --continuous` | Keep pinging until Ctrl+C |
 | `-i, --interval <seconds>` | Seconds between probes (default: 1) |
 | `-W, --timeout <ms>` | Time to wait for each reply (default: 2000) |
 | `--tcp` | Measure the TCP handshake time instead of ICMP |
 | `-p, --port <port>` | TCP port, implies `--tcp` (default: 443) |
 | `-4, --ipv4` / `-6, --ipv6` | Use IPv4 or IPv6 only |
+| `--mos` | Estimate voice call quality (MOS) from latency, jitter and loss |
 
 The summary shows loss, min/avg/max, jitter, p95 and a sparkline of the response times. The exit code is 1 when a host gets no reply at all.
+
+`--mos` adds an estimated call quality score to the summary, and a MOS column to the comparison table, to answer "will calls (or games) work well on this connection?". The score is a MOS (mean opinion score) from 1 to 4.5, calculated with the simplified ITU-T G.107 E-model that many network monitoring tools use:
+
+- effective latency = average round-trip time + 2 × jitter + 10 ms
+- R = 93.2 − effective latency / 40, or 93.2 − (effective latency − 120) / 10 from 160 ms on
+- R is lowered by 2.5 for each percent of loss
+- MOS = 1 + 0.035 R + 0.000007 R (R − 60) (100 − R)
+
+The rating next to the score follows the R ranges of ITU-T G.109: `excellent` (R 90 and above), `good` (80), `fair` (70), `poor` (60) and `bad`.
+
+The score is an estimate, not a measurement of a real call. A call sends about 50 UDP packets a second, and its quality also depends on the codec and the jitter buffer, while ping sends one probe a second. The formula counts the whole round-trip time as delay, so it is strict with distant hosts. Games are even more sensitive to round-trip time and jitter than calls, so check those numbers as well. Without `-c`, `--mos` sends 20 probes because a few samples give an unsteady score, and a note appears when fewer than 20 probes were sent. A host that never replies gets no score (`null` in JSON). With `--tcp`, the score comes from TCP handshake times. `--verbose` shows how each score was calculated, and `--json` adds `"mos": { "score", "r", "rating" }` to each host.
 
 ### trace
 
@@ -271,7 +284,7 @@ $ unt whois example.com --raw            # the server's original response
 
 ### ip
 
-Shows which network an IP address belongs to: its host name (reverse DNS), the AS number and BGP prefix that announce it (from [Team Cymru](https://www.team-cymru.com/ip-asn-mapping)), and the registered owner and abuse contact (RDAP). Give it a domain to see every IPv4 and IPv6 address of that domain in a table. It does not look up locations.
+Shows which network an IP address belongs to: its host name (reverse DNS), the AS number and BGP prefix that announce it (from [Team Cymru](https://www.team-cymru.com/ip-asn-mapping)), the registered owner and abuse contact (RDAP), and the cloud it belongs to, such as `AWS · EC2 · ap-northeast-2`. Give it a domain to see every IPv4 and IPv6 address of that domain in a table. It does not look up locations.
 
 ```console
 $ unt ip 8.8.8.8          # details of one address
@@ -283,10 +296,28 @@ $ unt ip google.com -6    # only the IPv6 addresses
 | --- | --- |
 | `-W, --timeout <ms>` | Time to wait for each lookup (default: 10000) |
 | `-4, --ipv4` / `-6, --ipv6` | Use only the IPv4 or IPv6 addresses of a domain |
+| `--no-cloud` | Skip cloud detection, so no cloud IP lists are downloaded |
+| `--refresh-clouds` | Check the cloud IP lists for updates now instead of once a day |
 
 Private and reserved addresses are never sent to outside services. If one of the lookups fails, the others are still shown with a warning and the exit code is 1.
 
 Host names and AS numbers are looked up through the system's DNS servers. When those cannot be reached directly (this happens with some VPNs on Windows), the lookups go over HTTPS to public DNS-over-HTTPS resolvers (dns.google, then cloudflare-dns.com) instead, and private addresses are shown without host names.
+
+The cloud comes from the IP range lists that these providers publish. `unt` downloads them the first time it needs them (about 8 MB in all), keeps them in a cache folder and checks once a day whether they have changed; a list that has not changed is not downloaded again. The address itself is never sent anywhere for this: it is matched against the lists on your computer. An address that is in none of the lists gets no Cloud line.
+
+| Provider | List | Shows |
+| --- | --- | --- |
+| AWS | [ip-ranges.json](https://ip-ranges.amazonaws.com/ip-ranges.json) | Service and region |
+| Azure | [Service tags](https://www.microsoft.com/en-us/download/details.aspx?id=56519) | Service tag and region |
+| Google Cloud | [cloud.json](https://www.gstatic.com/ipranges/cloud.json) | Region |
+| Google | [goog.json](https://www.gstatic.com/ipranges/goog.json) | Google's own services (Search, Gmail, 8.8.8.8), when the address is not a Google Cloud one |
+| Oracle | [public_ip_ranges.json](https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json) | Tags and region |
+| Cloudflare | [IP ranges API](https://api.cloudflare.com/client/v4/ips) | Provider only |
+| DigitalOcean, Linode, Vultr | Geofeeds of [DigitalOcean](https://www.digitalocean.com/geo/google.csv), [Linode](https://geoip.linode.com/) and [Vultr](https://geofeed.constant.com/?csv) | City and country |
+
+Names are written the way the lists write them (`EC2`, `CLOUDFRONT`, `AppService`), so you can search the lists for them or use them in firewall rules. Providers that publish no list, such as Alibaba Cloud or Hetzner, are only recognizable by their AS name.
+
+The lists are kept in `$XDG_CACHE_HOME/unt` (or `~/.cache/unt`) on Linux, `~/Library/Caches/unt` on macOS and `%LOCALAPPDATA%\unt\cache` on Windows; set `UNT_CACHE_DIR` to use another folder. If a list cannot be updated, the copy that was downloaded earlier is used. If there is no copy yet, that provider is left out with a warning and the exit code is 1.
 
 ### asn
 
@@ -335,7 +366,7 @@ Locations come from [FreeIPAPI](https://freeipapi.com), with [GeoJS](https://www
 
 ### info
 
-Shows everything about a domain or an IP address at once. For a domain it summarizes the registration (registrar, dates, name servers) and lists every address with its host name, AS number, owner and location. For an IP address it combines the details of `ip` and `geoip`.
+Shows everything about a domain or an IP address at once. For a domain it summarizes the registration (registrar, dates, name servers) and lists every address with its host name, AS number, owner, location and cloud. For an IP address it combines the details of `ip` and `geoip`.
 
 ```console
 $ unt info google.com
@@ -348,6 +379,10 @@ $ unt info google.com --no-geo   # do not send the addresses to location service
 | `-W, --timeout <ms>` | Time to wait for each lookup (default: 10000) |
 | `--no-geo` | Skip locations |
 | `-4, --ipv4` / `-6, --ipv6` | Use only the IPv4 or IPv6 addresses of a domain |
+| `--no-cloud` | Skip cloud detection, so no cloud IP lists are downloaded |
+| `--refresh-clouds` | Check the cloud IP lists for updates now instead of once a day |
+
+The cloud comes from the same lists as in [`ip`](#ip).
 
 If one of the lookups fails, the rest are still shown with a warning and the exit code is 1.
 
@@ -405,6 +440,74 @@ The process number is always shown. `--names` turns it into a program name as we
 
 `--resolve` looks up the host name of each distinct remote address through reverse DNS, at most 16 at a time. Where the system DNS servers cannot be reached, it falls back to DNS-over-HTTPS the same way `ip` does. Many server addresses have no reverse record, so a missing name is normal.
 
+### traffic
+
+Shows how fast each network interface is receiving (RX) and sending (TX) right now, updated every second the way `nload` and `bmon` do. Useful for answering "is something using the bandwidth right now?".
+
+```console
+$ unt traffic                 # live, until Ctrl+C
+$ unt traffic eth0            # one interface: an exact name, or part of one
+$ unt traffic wsl -c 10       # measure 10 samples, then stop
+$ unt traffic --bytes         # MB/s instead of Mbps
+$ unt traffic --packets       # packets per second
+$ unt traffic --errors        # errors and drops as well
+$ unt traffic --json          # 5 samples, then JSON for scripts
+```
+
+| Option | Description |
+| --- | --- |
+| `-i, --interval <seconds>` | Seconds between samples (default: 1) |
+| `-c, --count <n>` | Samples to take, then stop (default: until Ctrl+C on a terminal, 5 otherwise) |
+| `-a, --all` | Show loopback and interfaces without an address |
+| `--bytes` | Show bytes per second (kB/s, MB/s) instead of bits per second |
+| `--packets` | Show packets per second instead of bits per second |
+| `--errors` | Add columns with the errors and drops counted while measuring |
+
+On a terminal the table is redrawn in place every interval. Each interface has two rows, RX and TX, with the rate of the last interval (NOW), the average and maximum since the start, and a sparkline of recent rates. Press `Ctrl+C` to stop: the live table is then replaced by a final one that shows the total received and sent (TOTAL) instead of NOW. When the output goes to a pipe or a file, or with `--json`, `traffic` takes 5 samples (or `-c`) and prints the final table once.
+
+Rates use SI units (1 kbps = 1000 bit/s). The tallest sparkline bar always stands for at least 100 kbps, so the background chatter of an idle interface stays at the bottom instead of filling the bar.
+
+By default only interfaces that have a real address are shown, the same rule `local` uses; `--all` adds loopback and every other interface. Names given as arguments are matched regardless of case: an exact name picks that interface only, otherwise every interface whose name contains the text is shown, so `unt traffic wsl` finds `vEthernet (WSL (Hyper-V firewall))`. A named interface is shown even without an address. An interface that appears while measuring (a VPN connecting, say) joins the table at the next update; one that disappears keeps its row, with `-` as its current rate.
+
+`--errors` counts the packets that arrived broken (ERRORS) and the packets the system threw away (DROPS) since the start. Drops often rise for harmless reasons, such as packets of a protocol nothing on this computer uses, so take them as a hint. Broken packets usually mean a bad cable, interference or a driver problem, so `traffic` warns about them even without `--errors`. macOS does not report receive drops, so that cell shows `-` there.
+
+The counters come from the operating system, because Node.js does not report them: `/proc/net/dev` on Linux, `netstat -ibnd` on macOS, and the .NET network interface statistics on Windows, read by one PowerShell process that stays open while measuring (PowerShell takes about a third of a second to start, so it is not started for every sample). No administrator rights are needed and nothing is sent anywhere. Which program is using the bandwidth is out of scope, because per-process numbers need administrator rights on Linux and Windows; `unt conns --names` shows which programs have connections open.
+
+JSON always gives rates in bits and packets per second, whatever the display options, with totals in bytes and packets and the value of every sample. Values the system does not report are `null`.
+
+The exit code is 0 when the measurement finishes or is stopped with Ctrl+C, and 1 when no interface matches a given name or the counters cannot be read.
+
+### version
+
+Shows the installed version, the platform, and how `unt` was installed. With `--check`, it also asks GitHub whether a newer release is out and, if so, prints the command that updates `unt` the way it was installed, with a link to the release notes.
+
+```console
+$ unt version                   # version, platform and install method
+$ unt version --check           # also look for a newer release on GitHub
+$ unt version --check --json    # updateAvailable and the update command, for scripts
+```
+
+| Option | Description |
+| --- | --- |
+| `--check` | Ask GitHub for the latest release and show how to update |
+
+Without `--check`, `version` sends nothing anywhere, and `unt` never checks for updates on its own. `--check` sends one request to the GitHub API (`api.github.com`) and waits up to 10 seconds for the answer. GitHub accepts 60 such requests an hour from one IP address without signing in; when that limit is reached, `unt` says when to try again. Only stable releases are offered, because those are what every install method below delivers.
+
+The check exits with 1 only when it cannot reach GitHub or gets an unexpected answer. An available update still exits with 0, so scripts should read `updateAvailable` from `--json`.
+
+The install method is worked out from where the executable is, without running any package manager:
+
+| Installed with | Recognized by | Update command shown |
+| --- | --- | --- |
+| apt | `/usr/bin/unt`, registered with dpkg, repository enabled | `sudo apt update && sudo apt install --only-upgrade unt` |
+| `.deb` file | `/usr/bin/unt`, registered with dpkg, no repository | Download the new `.deb`, then `sudo apt install ./unt_<version>_<arch>.deb` |
+| Homebrew | `…/Cellar/unt/<version>/bin/unt` | `brew upgrade unt` |
+| winget | `…\WinGet\Packages\…` or `…\WinGet\Links\…` | `winget upgrade JAEJUN090210.UranusNetTools` |
+| Install script | `~/.local/bin/unt`, `/usr/local/bin/unt`, or `%LOCALAPPDATA%\Programs\unt\unt.exe` | The same install script command (with `sudo` for `/usr/local/bin`) |
+| Anything else | | The archive for your platform, and which file to replace |
+
+A package held with `apt-mark hold`, or a pinned `unt@<version>` formula, is marked as such, and the update command releases the hold or swaps the formula first. winget offers a new version only after Microsoft reviews it, which can take a few days after a release.
+
 ## Installation
 
 `unt` ships as a single executable with Node.js built in, so nothing else needs to be installed. It runs on Windows 10 or later (x64), macOS 13.5 or later (Apple silicon and Intel), and Linux with glibc 2.28 or later (x64 and arm64).
@@ -416,6 +519,8 @@ The process number is always shown. `--names` turns it into a program name as we
 | Ubuntu, Debian | [apt](#apt-ubuntu-debian) |
 | macOS | [Homebrew](#homebrew-macos) |
 | Any | [Direct download](#direct-download) |
+
+To see whether a newer version is out and how to update the copy you have, run `unt version --check`.
 
 ### Install script
 

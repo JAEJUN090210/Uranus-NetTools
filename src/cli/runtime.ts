@@ -1,6 +1,8 @@
 export interface TextStream {
   write(text: string): unknown;
   readonly isTTY?: boolean;
+  /** 터미널의 너비(칸)입니다. 파이프나 파일이면 없습니다. */
+  readonly columns?: number;
   hasColors?(): boolean;
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  describeCloud,
   describePlace,
   formatDate,
   formatExpiry,
@@ -42,6 +43,43 @@ describe('describePlace', () => {
     );
     expect(describePlace({ city: 'Seoul', region: 'Seoul', countryCode: 'KR' })).toBe('Seoul, KR');
     expect(describePlace({})).toBeUndefined();
+  });
+});
+
+describe('describeCloud', () => {
+  it('joins the provider, services and region', () => {
+    expect(
+      describeCloud({
+        provider: 'AWS',
+        services: ['EC2', 'S3'],
+        region: 'ap-northeast-2',
+        prefix: '3.34.0.0/15',
+      }),
+    ).toBe('AWS · EC2, S3 · ap-northeast-2');
+    expect(
+      describeCloud({ provider: 'Azure', services: [], region: 'eastus', prefix: '::/0' }),
+    ).toBe('Azure · eastus');
+  });
+
+  it('uses the city and country of a geofeed in place of a region', () => {
+    expect(
+      describeCloud({
+        provider: 'DigitalOcean',
+        services: [],
+        city: 'Amsterdam',
+        country: 'NL',
+        prefix: '5.101.96.0/21',
+      }),
+    ).toBe('DigitalOcean · Amsterdam, NL');
+    expect(describeCloud({ provider: 'Vultr', services: [], country: 'JP', prefix: '::/0' })).toBe(
+      'Vultr · JP',
+    );
+  });
+
+  it('is only the provider when the list says nothing more', () => {
+    expect(describeCloud({ provider: 'Cloudflare', services: [], prefix: '104.16.0.0/13' })).toBe(
+      'Cloudflare',
+    );
   });
 });
 
