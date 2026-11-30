@@ -15,7 +15,7 @@ Uranus-NetTools (`unt`) is a cross-platform command-line network toolkit. It bun
 | --- | --- |
 | **Diagnostics** | Ping (system ICMP or TCP handshake), call quality (MOS) estimate, traceroute, TCP port connectivity check, latency measurement |
 | **Scanning** | TCP connect port scan, LAN host discovery (subnet sweep), service banner grabbing |
-| **Lookup** | DNS records (A, AAAA, MX, TXT, ...), WHOIS, IP geolocation and ASN, AS routing and RPKI, HTTP headers, TLS certificates |
+| **Lookup** | DNS records (A, AAAA, MX, TXT, ...), WHOIS, IP geolocation, ASN and cloud provider, AS routing and RPKI, HTTP headers, TLS certificates |
 | **Local info** | Network interfaces and addresses, public IP, default gateway, active connections and listening ports, live bandwidth per interface |
 
 - **Two ways to run**: one-shot subcommands for scripts and pipes, or an interactive shell with history.
@@ -284,7 +284,7 @@ $ unt whois example.com --raw            # the server's original response
 
 ### ip
 
-Shows which network an IP address belongs to: its host name (reverse DNS), the AS number and BGP prefix that announce it (from [Team Cymru](https://www.team-cymru.com/ip-asn-mapping)), and the registered owner and abuse contact (RDAP). Give it a domain to see every IPv4 and IPv6 address of that domain in a table. It does not look up locations.
+Shows which network an IP address belongs to: its host name (reverse DNS), the AS number and BGP prefix that announce it (from [Team Cymru](https://www.team-cymru.com/ip-asn-mapping)), the registered owner and abuse contact (RDAP), and the cloud it belongs to, such as `AWS · EC2 · ap-northeast-2`. Give it a domain to see every IPv4 and IPv6 address of that domain in a table. It does not look up locations.
 
 ```console
 $ unt ip 8.8.8.8          # details of one address
@@ -296,10 +296,28 @@ $ unt ip google.com -6    # only the IPv6 addresses
 | --- | --- |
 | `-W, --timeout <ms>` | Time to wait for each lookup (default: 10000) |
 | `-4, --ipv4` / `-6, --ipv6` | Use only the IPv4 or IPv6 addresses of a domain |
+| `--no-cloud` | Skip cloud detection, so no cloud IP lists are downloaded |
+| `--refresh-clouds` | Check the cloud IP lists for updates now instead of once a day |
 
 Private and reserved addresses are never sent to outside services. If one of the lookups fails, the others are still shown with a warning and the exit code is 1.
 
 Host names and AS numbers are looked up through the system's DNS servers. When those cannot be reached directly (this happens with some VPNs on Windows), the lookups go over HTTPS to public DNS-over-HTTPS resolvers (dns.google, then cloudflare-dns.com) instead, and private addresses are shown without host names.
+
+The cloud comes from the IP range lists that these providers publish. `unt` downloads them the first time it needs them (about 8 MB in all), keeps them in a cache folder and checks once a day whether they have changed; a list that has not changed is not downloaded again. The address itself is never sent anywhere for this: it is matched against the lists on your computer. An address that is in none of the lists gets no Cloud line.
+
+| Provider | List | Shows |
+| --- | --- | --- |
+| AWS | [ip-ranges.json](https://ip-ranges.amazonaws.com/ip-ranges.json) | Service and region |
+| Azure | [Service tags](https://www.microsoft.com/en-us/download/details.aspx?id=56519) | Service tag and region |
+| Google Cloud | [cloud.json](https://www.gstatic.com/ipranges/cloud.json) | Region |
+| Google | [goog.json](https://www.gstatic.com/ipranges/goog.json) | Google's own services (Search, Gmail, 8.8.8.8), when the address is not a Google Cloud one |
+| Oracle | [public_ip_ranges.json](https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json) | Tags and region |
+| Cloudflare | [IP ranges API](https://api.cloudflare.com/client/v4/ips) | Provider only |
+| DigitalOcean, Linode, Vultr | Geofeeds of [DigitalOcean](https://www.digitalocean.com/geo/google.csv), [Linode](https://geoip.linode.com/) and [Vultr](https://geofeed.constant.com/?csv) | City and country |
+
+Names are written the way the lists write them (`EC2`, `CLOUDFRONT`, `AppService`), so you can search the lists for them or use them in firewall rules. Providers that publish no list, such as Alibaba Cloud or Hetzner, are only recognizable by their AS name.
+
+The lists are kept in `$XDG_CACHE_HOME/unt` (or `~/.cache/unt`) on Linux, `~/Library/Caches/unt` on macOS and `%LOCALAPPDATA%\unt\cache` on Windows; set `UNT_CACHE_DIR` to use another folder. If a list cannot be updated, the copy that was downloaded earlier is used. If there is no copy yet, that provider is left out with a warning and the exit code is 1.
 
 ### asn
 
@@ -348,7 +366,7 @@ Locations come from [FreeIPAPI](https://freeipapi.com), with [GeoJS](https://www
 
 ### info
 
-Shows everything about a domain or an IP address at once. For a domain it summarizes the registration (registrar, dates, name servers) and lists every address with its host name, AS number, owner and location. For an IP address it combines the details of `ip` and `geoip`.
+Shows everything about a domain or an IP address at once. For a domain it summarizes the registration (registrar, dates, name servers) and lists every address with its host name, AS number, owner, location and cloud. For an IP address it combines the details of `ip` and `geoip`.
 
 ```console
 $ unt info google.com
@@ -361,6 +379,10 @@ $ unt info google.com --no-geo   # do not send the addresses to location service
 | `-W, --timeout <ms>` | Time to wait for each lookup (default: 10000) |
 | `--no-geo` | Skip locations |
 | `-4, --ipv4` / `-6, --ipv6` | Use only the IPv4 or IPv6 addresses of a domain |
+| `--no-cloud` | Skip cloud detection, so no cloud IP lists are downloaded |
+| `--refresh-clouds` | Check the cloud IP lists for updates now instead of once a day |
+
+The cloud comes from the same lists as in [`ip`](#ip).
 
 If one of the lookups fails, the rest are still shown with a warning and the exit code is 1.
 

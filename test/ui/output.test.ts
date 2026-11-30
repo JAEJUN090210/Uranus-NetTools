@@ -66,4 +66,31 @@ describe('Output', () => {
 
     expect(stdout()).toBe('HOST\na\n');
   });
+
+  it('draws a status line on a terminal and erases it again', () => {
+    const { runtime, stdout, stderr } = createTestRuntime({ tty: true, env: { NO_COLOR: '1' } });
+    const output = new Output(runtime);
+
+    output.status('Downloading...');
+    output.clearStatus();
+    output.clearStatus();
+
+    expect(stderr()).toBe('\r\u001b[2KDownloading...\r\u001b[2K');
+    expect(stdout()).toBe('');
+  });
+
+  it.each([
+    ['a pipe', false, {}],
+    ['--json', true, { json: true }],
+    ['--quiet', true, { quiet: true }],
+    ['--verbose', true, { verbose: true }],
+  ])('draws no status line with %s', (_name, tty, options) => {
+    const { runtime, stderr } = createTestRuntime({ tty });
+    const output = new Output(runtime, options);
+
+    output.status('Downloading...');
+    output.clearStatus();
+
+    expect(stderr()).toBe('');
+  });
 });

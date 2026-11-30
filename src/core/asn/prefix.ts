@@ -46,6 +46,38 @@ export function parsePrefix(text: string): Prefix | undefined {
   };
 }
 
+/**
+ * 정수로 바꾼 주소를 다시 글자로 씁니다. IPv6는 RFC 5952 형식(소문자, 가장 긴 0 묶음을 ::로 줄임)입니다.
+ * 표기가 하나로 정해지므로 같은 대역인지 글자로 비교할 때 씁니다.
+ */
+export function formatAddress(value: bigint, family: 4 | 6): string {
+  if (family === 4) {
+    return [24n, 16n, 8n, 0n].map((shift) => String((value >> shift) & 0xffn)).join('.');
+  }
+  const groups = Array.from({ length: 8 }, (_unused, index) =>
+    Number((value >> BigInt(112 - 16 * index)) & 0xffffn),
+  );
+  // 0인 묶음이 가장 길게 이어진 곳을 찾습니다. 길이가 같으면 앞쪽을 줄이고, 하나뿐이면 줄이지 않습니다.
+  let start = -1;
+  let length = 0;
+  for (let index = 0; index < groups.length;) {
+    let end = index;
+    while (groups[end] === 0) {
+      end++;
+    }
+    if (end - index > length) {
+      start = index;
+      length = end - index;
+    }
+    index = Math.max(end, index + 1);
+  }
+  const hex = groups.map((group) => group.toString(16));
+  if (length < 2) {
+    return hex.join(':');
+  }
+  return `${hex.slice(0, start).join(':')}::${hex.slice(start + length).join(':')}`;
+}
+
 /** outer가 inner를 덮는지 확인합니다. 같은 대역도 덮는 것으로 봅니다. */
 export function covers(outer: Prefix, inner: Prefix): boolean {
   return (
