@@ -71,7 +71,12 @@ function parseJson(text: string): unknown {
   }
 }
 
-function toNetworkError(error: unknown, host: string, options: HttpOptions): Error {
+/** fetch 실패를 사용자가 이해할 수 있는 에러로 바꿉니다. Ctrl+C로 취소한 것은 그대로 돌려줍니다. */
+export function toNetworkError(
+  error: unknown,
+  host: string,
+  options: Pick<HttpOptions, 'signal' | 'timeoutMs'>,
+): Error {
   // 사용자가 Ctrl+C로 취소한 것은 그대로 넘겨서 취소로 처리되게 합니다.
   if (options.signal.aborted) {
     return error instanceof Error ? error : new Error(String(error));

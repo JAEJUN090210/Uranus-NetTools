@@ -1,5 +1,6 @@
 import { domainToUnicode } from 'node:url';
 
+import type { CloudMatch } from '../core/cloud/ranges';
 import type { GeoLocation } from '../core/geo/providers';
 import type { AddressInfo } from '../core/lookup/address-info';
 import type { AsnInfo } from '../core/lookup/cymru';
@@ -51,8 +52,19 @@ export function describeAsn(asn: AsnInfo): string {
   return asn.name === undefined ? `AS${asn.asn}` : `AS${asn.asn} ${asn.name}`;
 }
 
+/**
+ * 클라우드 정보를 "AWS · EC2 · ap-northeast-2"처럼 한 줄로 줄입니다.
+ * 리전 대신 도시와 국가를 알리는 곳(geofeed)은 "DigitalOcean · Amsterdam, NL"처럼 씁니다.
+ */
+export function describeCloud(cloud: CloudMatch): string {
+  const place = [cloud.city, cloud.country].filter((part) => part !== undefined).join(', ');
+  return [cloud.provider, cloud.services.join(', '), cloud.region ?? place]
+    .filter((part) => part !== '')
+    .join(' · ');
+}
+
 export function addressFields(info: AddressInfo): Field[] {
-  const { asn, registration } = info;
+  const { asn, registration, cloud } = info;
   return [
     ['Address', info.address],
     ['Hostname', info.hostname],
@@ -60,6 +72,7 @@ export function addressFields(info: AddressInfo): Field[] {
     ['ASN', asn === undefined ? undefined : describeAsn(asn)],
     ['Other ASNs', asn?.otherAsns.map((other) => `AS${other}`)],
     ['BGP prefix', asn?.prefix],
+    ['Cloud', cloud === undefined || cloud === null ? undefined : describeCloud(cloud)],
     ['Network', registration?.name],
     ['CIDR', registration?.cidrs],
     ['Organization', registration?.organization],
