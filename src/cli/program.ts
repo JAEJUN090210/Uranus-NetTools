@@ -14,6 +14,7 @@ import { createPingCommand } from '../commands/ping';
 import { createScanCommand } from '../commands/scan';
 import { createSweepCommand } from '../commands/sweep';
 import { createTraceCommand } from '../commands/trace';
+import { createTrafficCommand } from '../commands/traffic';
 import { createVersionCommand } from '../commands/version';
 import { createWhoisCommand } from '../commands/whois';
 import { createColors, shouldUseColor } from '../ui/colors';
@@ -43,7 +44,10 @@ export const COMMAND_GROUPS: readonly CommandGroup[] = [
       createCertCommand,
     ],
   },
-  { heading: 'Local:', commands: [createLocalCommand, createConnsCommand] },
+  {
+    heading: 'Local:',
+    commands: [createLocalCommand, createConnsCommand, createTrafficCommand],
+  },
   { heading: 'Other:', commands: [createVersionCommand] },
 ];
 

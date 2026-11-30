@@ -4,6 +4,8 @@ export interface TestRuntimeOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly platform?: NodeJS.Platform;
   readonly tty?: boolean;
+  /** 터미널 너비입니다. tty일 때만 씁니다. */
+  readonly columns?: number;
   readonly signal?: AbortSignal;
   readonly confirm?: (question: string) => Promise<boolean>;
 }
@@ -19,6 +21,7 @@ export function createTestRuntime(options: TestRuntimeOptions = {}) {
         stdout += text;
       },
       isTTY: tty,
+      ...(tty && options.columns !== undefined ? { columns: options.columns } : {}),
       hasColors: () => tty,
     },
     stderr: {

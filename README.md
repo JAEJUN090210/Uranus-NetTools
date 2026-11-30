@@ -16,7 +16,7 @@ Uranus-NetTools (`unt`) is a cross-platform command-line network toolkit. It bun
 | **Diagnostics** | Ping (system ICMP or TCP handshake), call quality (MOS) estimate, traceroute, TCP port connectivity check, latency measurement |
 | **Scanning** | TCP connect port scan, LAN host discovery (subnet sweep), service banner grabbing |
 | **Lookup** | DNS records (A, AAAA, MX, TXT, ...), WHOIS, IP geolocation, ASN and cloud provider, AS routing and RPKI, HTTP headers, TLS certificates |
-| **Local info** | Network interfaces and addresses, public IP, default gateway, active connections and listening ports |
+| **Local info** | Network interfaces and addresses, public IP, default gateway, active connections and listening ports, live bandwidth per interface |
 
 - **Two ways to run**: one-shot subcommands for scripts and pipes, or an interactive shell with history.
 - **Human and machine friendly**: colored tables by default, `--json` for scripting.
@@ -439,6 +439,43 @@ The process number is always shown. `--names` turns it into a program name as we
 `--established` means a live connection only, so sockets that are being cleaned up (`TIME_WAIT`, `CLOSE_WAIT`) are left out; they still appear in the default listing.
 
 `--resolve` looks up the host name of each distinct remote address through reverse DNS, at most 16 at a time. Where the system DNS servers cannot be reached, it falls back to DNS-over-HTTPS the same way `ip` does. Many server addresses have no reverse record, so a missing name is normal.
+
+### traffic
+
+Shows how fast each network interface is receiving (RX) and sending (TX) right now, updated every second the way `nload` and `bmon` do. Useful for answering "is something using the bandwidth right now?".
+
+```console
+$ unt traffic                 # live, until Ctrl+C
+$ unt traffic eth0            # one interface: an exact name, or part of one
+$ unt traffic wsl -c 10       # measure 10 samples, then stop
+$ unt traffic --bytes         # MB/s instead of Mbps
+$ unt traffic --packets       # packets per second
+$ unt traffic --errors        # errors and drops as well
+$ unt traffic --json          # 5 samples, then JSON for scripts
+```
+
+| Option | Description |
+| --- | --- |
+| `-i, --interval <seconds>` | Seconds between samples (default: 1) |
+| `-c, --count <n>` | Samples to take, then stop (default: until Ctrl+C on a terminal, 5 otherwise) |
+| `-a, --all` | Show loopback and interfaces without an address |
+| `--bytes` | Show bytes per second (kB/s, MB/s) instead of bits per second |
+| `--packets` | Show packets per second instead of bits per second |
+| `--errors` | Add columns with the errors and drops counted while measuring |
+
+On a terminal the table is redrawn in place every interval. Each interface has two rows, RX and TX, with the rate of the last interval (NOW), the average and maximum since the start, and a sparkline of recent rates. Press `Ctrl+C` to stop: the live table is then replaced by a final one that shows the total received and sent (TOTAL) instead of NOW. When the output goes to a pipe or a file, or with `--json`, `traffic` takes 5 samples (or `-c`) and prints the final table once.
+
+Rates use SI units (1 kbps = 1000 bit/s). The tallest sparkline bar always stands for at least 100 kbps, so the background chatter of an idle interface stays at the bottom instead of filling the bar.
+
+By default only interfaces that have a real address are shown, the same rule `local` uses; `--all` adds loopback and every other interface. Names given as arguments are matched regardless of case: an exact name picks that interface only, otherwise every interface whose name contains the text is shown, so `unt traffic wsl` finds `vEthernet (WSL (Hyper-V firewall))`. A named interface is shown even without an address. An interface that appears while measuring (a VPN connecting, say) joins the table at the next update; one that disappears keeps its row, with `-` as its current rate.
+
+`--errors` counts the packets that arrived broken (ERRORS) and the packets the system threw away (DROPS) since the start. Drops often rise for harmless reasons, such as packets of a protocol nothing on this computer uses, so take them as a hint. Broken packets usually mean a bad cable, interference or a driver problem, so `traffic` warns about them even without `--errors`. macOS does not report receive drops, so that cell shows `-` there.
+
+The counters come from the operating system, because Node.js does not report them: `/proc/net/dev` on Linux, `netstat -ibnd` on macOS, and the .NET network interface statistics on Windows, read by one PowerShell process that stays open while measuring (PowerShell takes about a third of a second to start, so it is not started for every sample). No administrator rights are needed and nothing is sent anywhere. Which program is using the bandwidth is out of scope, because per-process numbers need administrator rights on Linux and Windows; `unt conns --names` shows which programs have connections open.
+
+JSON always gives rates in bits and packets per second, whatever the display options, with totals in bytes and packets and the value of every sample. Values the system does not report are `null`.
+
+The exit code is 0 when the measurement finishes or is stopped with Ctrl+C, and 1 when no interface matches a given name or the counters cannot be read.
 
 ### version
 
